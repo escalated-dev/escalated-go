@@ -73,8 +73,10 @@ database by workflow and automation actions send nothing.
 - Assignment, status, escalation and SLA emails set `In-Reply-To` /
   `References` to the anchor.
 
-These ids are what the inbound email handlers read back from a reply's
-`In-Reply-To` and `References` to find its ticket.
+They also thread the conversation in the customer's mail client. Without
+`InboundSecret`, the inbound email handlers find a reply's ticket from these
+ids in its `In-Reply-To` and `References` (then from the reference in the
+subject); with it, only the signed `Reply-To` below counts.
 
 ### Hosts whose mailer sets its own Message-ID
 
@@ -91,11 +93,12 @@ and `References` are still set to `<ticket-{id}@{Domain}>`, and
 mailer that can set it through an option of its own. Off by default, which
 sends the headers as before.
 
-When the mailer picks its own id, the new-ticket email no longer carries
-`<ticket-{id}@{Domain}>`, so a customer's reply to it references the
-mailer's id rather than Escalated's. Replies to later emails still carry the
-anchor in `References`. Set `InboundSecret` so the signed `Reply-To` routes
-replies to the first email too.
+When the mailer picks its own id, the new-ticket email does not carry
+`<ticket-{id}@{Domain}>`, so a customer's reply to that first email
+references the mailer's id instead. With `InboundSecret` set this changes
+nothing for inbound routing (the signed `Reply-To` decides); without it, such
+a reply is matched by the ticket reference in its subject. Replies to later
+emails still carry the anchor in `References`.
 
 With `InboundSecret` set, every email also has a signed
 `Reply-To: reply+{id}.{hmac8}@{Domain}`, which the inbound email handlers
