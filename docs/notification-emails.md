@@ -21,8 +21,17 @@ cfg.Notifications = escalated.NotificationConfig{
 ```
 
 `Mailer.SendMail(ctx, services.Mail)` receives `To`, `From`, `ReplyTo`,
-`Subject`, `Text`, `HTML` and `Headers` (`Message-ID`, `In-Reply-To`,
-`References`). Your implementation owns the transport.
+`Subject`, `Text`, `HTML`, `Headers` (`Message-ID`, `In-Reply-To`,
+`References`) and `MessageID` (the message's own id, also in `Headers`; see
+[Threading](#threading)). Your implementation owns the transport.
+
+- `ctx` is the context of the change that caused the email (the request,
+  or the context you passed to `CheckSLA`, `RunEscalations` and the other
+  scheduled jobs), without its cancellation: the send can outlive the
+  request. `UserEmail` is called with the same context. Code that calls the
+  `Notifier` directly uses the `...Context` methods (`TicketCreatedContext`
+  and so on) to pass one; the methods without it use
+  `context.Background()`.
 
 - Delivery runs in a goroutine, so a slow mail server does not hold up the
   request. A mailer error is logged and never fails the ticket operation.
@@ -63,6 +72,33 @@ database by workflow and automation actions send nothing.
   `In-Reply-To` / `References` pointing at the anchor.
 - Assignment, status, escalation and SLA emails set `In-Reply-To` /
   `References` to the anchor.
+
+They also thread the conversation in the customer's mail client. Without
+`InboundSecret`, the inbound email handlers find a reply's ticket from these
+ids in its `In-Reply-To` and `References` (then from the reference in the
+subject); with it, only the signed `Reply-To` below counts.
+
+### Hosts whose mailer sets its own Message-ID
+
+Some mailers set `Message-ID` themselves and refuse a message that carries
+one in its headers. Set `Notifications.OmitMessageIDHeader` for them:
+
+```go
+cfg.Notifications.OmitMessageIDHeader = true
+```
+
+The `Message-ID` header is then left out of `Mail.Headers`; `In-Reply-To`
+and `References` are still set to `<ticket-{id}@{Domain}>`, and
+`Mail.MessageID` still carries the id Escalated would have used, for a
+mailer that can set it through an option of its own. Off by default, which
+sends the headers as before.
+
+When the mailer picks its own id, the new-ticket email does not carry
+`<ticket-{id}@{Domain}>`, so a customer's reply to that first email
+references the mailer's id instead. With `InboundSecret` set this changes
+nothing for inbound routing (the signed `Reply-To` decides); without it, such
+a reply is matched by the ticket reference in its subject. Replies to later
+emails still carry the anchor in `References`.
 
 With `InboundSecret` set, every email also has a signed
 `Reply-To: reply+{id}.{hmac8}@{Domain}`, which the inbound email handlers

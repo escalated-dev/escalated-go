@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"database/sql"
 	"io/fs"
 	"os"
@@ -104,10 +105,10 @@ func TestAutomationRunnerAddTagAndFollowerWriteRowsOnce(t *testing.T) {
 
 	runner := NewAutomationRunner(db, discardLogger())
 	for i := 0; i < 2; i++ {
-		if err := runner.runAction(models.Automation{}, models.Ticket{ID: ticket.ID}, models.AutomationAction{Type: "add_tag", Value: "vip"}); err != nil {
+		if err := runner.runAction(context.Background(), models.Automation{}, models.Ticket{ID: ticket.ID}, models.AutomationAction{Type: "add_tag", Value: "vip"}); err != nil {
 			t.Fatalf("automation add_tag run %d: %v", i+1, err)
 		}
-		if err := runner.runAction(models.Automation{}, models.Ticket{ID: ticket.ID}, models.AutomationAction{Type: "add_follower", Value: "42"}); err != nil {
+		if err := runner.runAction(context.Background(), models.Automation{}, models.Ticket{ID: ticket.ID}, models.AutomationAction{Type: "add_follower", Value: "42"}); err != nil {
 			t.Fatalf("automation add_follower run %d: %v", i+1, err)
 		}
 	}

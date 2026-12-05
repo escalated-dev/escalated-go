@@ -174,8 +174,11 @@ or call each job from your own scheduler:
 | `esc.WakeSnoozedTickets(ctx)` | every minute |
 | `esc.RunEscalations(ctx)` | every 5 minutes |
 | `esc.RunAutomations(ctx)` | every 5 minutes |
+| `esc.DispatchNewsletters(ctx)` | every minute, with newsletters on |
 
-Each SLA check records a heartbeat. When it is missing or older than 15 minutes, the admin Settings, Reports and report dashboard pages warn that the jobs are not running and list them, and a warning is logged; `esc.SchedulerStatus(ctx)` returns the same status for your own health check. Optional extras: `esc.StartRetentionPurger` (data retention, daily), `esc.StartPluginCron` (SDK plugin cron) and `esc.StartNewsletterDispatcher`.
+Each SLA check records a heartbeat. When it is missing or older than 15 minutes, the admin Settings, Reports and report dashboard pages warn that the jobs are not running and list them, and a warning is logged; `esc.SchedulerStatus(ctx)` returns the same status for your own health check. Optional extras: `esc.StartRetentionPurger` (data retention, daily), `esc.StartPluginCron` (SDK plugin cron) and `esc.StartNewsletterDispatcher`, or `esc.PurgeExpired` and `esc.RunPluginCron` from your scheduler.
+
+Call `esc.Close()` on shutdown: it stops all of these runners and the plugin runtime, and is safe to call twice ([Shutdown](docs/configuration.md#shutdown)).
 
 ## Learn more
 

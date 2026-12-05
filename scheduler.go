@@ -24,19 +24,19 @@ const schedulerWarnEvery = 15 * time.Minute
 // RunEscalations evaluates the active escalation rules against open tickets
 // (Laravel's escalated:evaluate-escalations). Call it every five minutes, or
 // use StartScheduler.
-func (e *Escalated) RunEscalations(_ context.Context) (int, error) {
+func (e *Escalated) RunEscalations(ctx context.Context) (int, error) {
 	svc := services.NewEscalationService(e.Config.DB, nil, e.Access)
 	svc.Tickets = e.NewTicketService()
-	return svc.EvaluateRules()
+	return svc.EvaluateRulesContext(ctx)
 }
 
 // RunAutomations runs the active time-based automations (Laravel's
 // escalated:run-automations). Call it every five minutes, or use
 // StartScheduler.
-func (e *Escalated) RunAutomations(_ context.Context) (int, error) {
+func (e *Escalated) RunAutomations(ctx context.Context) (int, error) {
 	runner := services.NewAutomationRunner(e.Config.DB, nil, e.Access)
 	runner.Tickets = e.NewTicketService()
-	return runner.Run()
+	return runner.RunContext(ctx)
 }
 
 // WakeSnoozedTickets reopens snoozed tickets whose snooze has run out
@@ -47,21 +47,20 @@ func (e *Escalated) WakeSnoozedTickets(ctx context.Context) (int, error) {
 }
 
 // StartScheduler runs the recurring jobs (services.RecurringJobs) until ctx
-// is done or the returned function is called: the SLA check and snooze
+// is done, the returned function is called or Close runs: the SLA check and snooze
 // wake-ups every minute, escalation rules and automations every five
 // minutes. Every job runs once straight away. Errors are logged and the next
 // run goes ahead as usual. Run it on one instance only.
 //
-// Config.Scheduling.AutoStart has New start it for you.
+// The returned function waits for a run in progress to return. Newsletters
+// are not among these jobs: see DispatchNewsletters. Config.Scheduling.AutoStart
+// has New start it for you.
 func (e *Escalated) StartScheduler(ctx context.Context) func() {
 	return e.startScheduler(ctx, time.Minute)
 }
 
 func (e *Escalated) startScheduler(ctx context.Context, tick time.Duration) func() {
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	return e.run(ctx, func(ctx context.Context) {
 		ticker := time.NewTicker(tick)
 		defer ticker.Stop()
 		for n := 0; ; n++ {
@@ -72,11 +71,7 @@ func (e *Escalated) startScheduler(ctx context.Context, tick time.Duration) func
 			case <-ticker.C:
 			}
 		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
+	})
 }
 
 func (e *Escalated) runRecurringJobs(ctx context.Context, fiveMinute bool) {
@@ -129,7 +124,7 @@ func (e *Escalated) SchedulerStatus(ctx context.Context) *services.SchedulerStat
 // set; Close stops it.
 func autoStartScheduler(e *Escalated) *Escalated {
 	if e.Config.Scheduling.AutoStart {
-		e.stopScheduler = e.StartScheduler(context.Background())
+		e.StartScheduler(context.Background())
 	}
 	return e
 }

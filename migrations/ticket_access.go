@@ -7,7 +7,8 @@ import (
 )
 
 // upgradeTicketAccess is additive and idempotent for existing installations.
-func upgradeTicketAccess(db *sql.DB, prefix string, postgres bool) error {
+// userCol is the column type of a host user id.
+func upgradeTicketAccess(db *sql.DB, prefix string, postgres bool, userCol string) error {
 	collation := "BINARY"
 	if postgres {
 		collation = `"C"`
@@ -57,7 +58,7 @@ func upgradeTicketAccess(db *sql.DB, prefix string, postgres bool) error {
 		// status_before_snooze). Nullable, so existing tickets are not
 		// snoozed.
 		{"tickets", "snoozed_until", timestamp},
-		{"tickets", "snoozed_by", UserIDColumnType()},
+		{"tickets", "snoozed_by", userCol},
 		{"tickets", "status_before_snooze", "INTEGER"},
 		// The agent panel's unread markers (ADR 2026-11-05-agent-panel-data):
 		// the last customer activity. Existing tickets get NULL, so none turn

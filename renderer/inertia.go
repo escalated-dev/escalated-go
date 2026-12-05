@@ -77,11 +77,36 @@ func WithRootView(ctx context.Context, path string) context.Context {
 	return context.WithValue(ctx, rootViewKey{}, path)
 }
 
+// RootView returns the root template path WithRootView set for the request
+// (the embedded admin's Config.UI.Embed.RootView), or "" when none is set.
+// A custom Renderer reads it to render full page loads in that root view.
+func RootView(r *http.Request) string {
+	root, _ := r.Context().Value(rootViewKey{}).(string)
+	return root
+}
+
 type viewDataKey struct{}
 
 type viewData struct {
 	key   string
 	value func() any
+}
+
+// ViewData returns the root template data WithViewData added for the request
+// (on embedded admin pages, escalatedNavigation), each value computed now; a
+// key added twice keeps its last value. Nil when there is none. It is meant
+// for full page loads only: an Inertia visit renders no root template. A
+// custom Renderer passes it to its own root view.
+func ViewData(r *http.Request) map[string]any {
+	data, _ := r.Context().Value(viewDataKey{}).([]viewData)
+	if len(data) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(data))
+	for _, d := range data {
+		out[d.key] = d.value()
+	}
+	return out
 }
 
 // WithViewData adds root template data for a full page load of the request,

@@ -95,6 +95,8 @@ type bridge struct {
 	retryAt      time.Time
 	cached       []*entry
 	httpContract bool
+	// closed is set by close: the runtime is not started again.
+	closed bool
 
 	scopesMu sync.Mutex
 	scopes   map[scopeKey]scope
@@ -140,6 +142,9 @@ func (p *runtimeProc) alive() bool {
 func (b *bridge) ensure() (*runtimeProc, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.closed {
+		return nil, ErrRuntimeUnavailable
+	}
 	if b.proc != nil && b.proc.alive() {
 		return b.proc, nil
 	}
@@ -391,10 +396,12 @@ func (b *bridge) supportsHTTP() bool {
 	return b.httpContract
 }
 
+// close stops the runtime for good: ensure does not start it again.
 func (b *bridge) close() {
 	b.mu.Lock()
 	p := b.proc
 	b.proc = nil
+	b.closed = true
 	b.mu.Unlock()
 	if p != nil {
 		p.kill()

@@ -572,3 +572,27 @@ func TestAdminSlaPoliciesIndexProps(t *testing.T) {
 		})
 	}
 }
+
+// The dashboard answers at the path its route name gives ({prefix}/agent,
+// no trailing slash) and with the slash, on both routers, without a
+// redirect: a host router that trims trailing slashes would loop on one.
+// Other GETs under /agent/ are not the dashboard.
+func TestAgentDashboardAnswersWithAndWithoutTheTrailingSlash(t *testing.T) {
+	f := newUIFixture(t)
+	for name, h := range f.mounts() {
+		for _, path := range []string{"/escalated/agent", "/escalated/agent/"} {
+			t.Run(name+" "+path, func(t *testing.T) {
+				page := visit(t, h, path, uiAgent, "agent")
+				if page.Component != "Escalated/Agent/Dashboard" {
+					t.Fatalf("component %q", page.Component)
+				}
+			})
+		}
+		t.Run(name+" unknown", func(t *testing.T) {
+			rec := send(h, http.MethodGet, "/escalated/agent/no-such-page", uiAgent, "agent", "")
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("GET /escalated/agent/no-such-page: %d, want 404", rec.Code)
+			}
+		})
+	}
+}

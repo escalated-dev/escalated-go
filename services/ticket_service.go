@@ -147,10 +147,10 @@ func (ts *TicketService) Create(ctx context.Context, in CreateTicketInput) (*mod
 	}
 
 	ts.dispatchWebhook("ticket.created", ticketWebhookPayload(t))
-	ts.runWorkflows("ticket.created", t)
+	ts.runWorkflows(ctx, "ticket.created", t)
 	ts.pluginEvent("ticket.created", t, nil)
 	if ts.Notifications != nil {
-		ts.Notifications.TicketCreated(t)
+		ts.Notifications.TicketCreatedContext(ctx, t)
 	}
 
 	return t, nil
@@ -213,25 +213,25 @@ func (ts *TicketService) Assign(ctx context.Context, ticketID int64, agentID mod
 		CauserID:   causerID,
 	})
 
-	ts.announceAssigned(t, agentID, causerID)
+	ts.announceAssigned(ctx, t, agentID, causerID)
 	return nil
 }
 
 // announceAssigned fires ticket.assigned (webhooks, workflows, the assignee's
 // email) and ticket.updated for an assignment already saved.
-func (ts *TicketService) announceAssigned(t *models.Ticket, agentID models.UserID, causerID *models.UserID) {
+func (ts *TicketService) announceAssigned(ctx context.Context, t *models.Ticket, agentID models.UserID, causerID *models.UserID) {
 	payload := ticketWebhookPayload(t)
 	payload["agent_id"] = string(agentID)
 	ts.dispatchWebhook("ticket.assigned", payload)
-	ts.runWorkflows("ticket.assigned", t)
+	ts.runWorkflows(ctx, "ticket.assigned", t)
 	ts.pluginEvent("ticket.assigned", t, payload)
 	if ts.Notifications != nil {
-		ts.Notifications.TicketAssigned(t, agentID, causerID)
+		ts.Notifications.TicketAssignedContext(ctx, t, agentID, causerID)
 	}
 	if ts.Panel != nil {
-		ts.Panel.TicketEvent(context.Background(), "ticket.assigned", t, payload, causerID)
+		ts.Panel.TicketEvent(ctx, "ticket.assigned", t, payload, causerID)
 	}
-	ts.emitUpdated(t)
+	ts.emitUpdated(ctx, t)
 }
 
 // ChangeStatus sets a built-in status, records the activity and announces the
@@ -343,7 +343,7 @@ func (ts *TicketService) changeStatus(ctx context.Context, ticketID int64, newSt
 	payload["old_category"] = StatusCategoryOf(&models.Ticket{Status: oldStatus}, oldCustom)
 	payload["new_category"] = StatusCategoryOf(t, custom)
 	ts.dispatchWebhook("ticket.status_changed", payload)
-	ts.runWorkflows("ticket.status_changed", t)
+	ts.runWorkflows(ctx, "ticket.status_changed", t)
 	pluginExtra := map[string]any{"old_status": models.StatusName[oldStatus], "new_status": models.StatusName[newStatus]}
 	for k, v := range payload {
 		pluginExtra[k] = v
@@ -353,16 +353,16 @@ func (ts *TicketService) changeStatus(ctx context.Context, ticketID int64, newSt
 	// events (resolved/closed/reopened) in addition to the generic change.
 	if event := statusLifecycleEvent(oldStatus, newStatus); event != "" {
 		ts.dispatchWebhook(event, payload)
-		ts.runWorkflows(event, t)
+		ts.runWorkflows(ctx, event, t)
 		ts.pluginEvent(event, t, nil)
 	}
 	if ts.Notifications != nil {
-		ts.Notifications.StatusChanged(t, oldStatus, newStatus, causerID)
+		ts.Notifications.StatusChangedContext(ctx, t, oldStatus, newStatus, causerID)
 		if newStatus == models.StatusEscalated && oldStatus != newStatus {
-			ts.Notifications.Escalated(t)
+			ts.Notifications.EscalatedContext(ctx, t)
 		}
 	}
-	ts.emitUpdated(t)
+	ts.emitUpdated(ctx, t)
 
 	return nil
 }
@@ -447,12 +447,12 @@ func (ts *TicketService) AddReply(ctx context.Context, ticketID int64, body stri
 			"is_internal_note": r.IsInternal,
 		},
 	})
-	ts.runWorkflows(replyEvent, t)
+	ts.runWorkflows(ctx, replyEvent, t)
 	if ts.Plugins != nil {
 		ts.Plugins.ReplyEvent(replyEvent, t, r)
 	}
 	if ts.Notifications != nil && !internal {
-		ts.Notifications.ReplyCreated(t, r)
+		ts.Notifications.ReplyCreatedContext(ctx, t, r)
 	}
 	if ts.Panel != nil && !internal {
 		ts.Panel.ReplyCreated(ctx, t, r)
@@ -576,11 +576,14 @@ func (ts *TicketService) pluginEvent(event string, t *models.Ticket, payload map
 // so a slow or failing workflow never blocks — or breaks — the ticket mutation
 // that scheduled it (the runner recovers its own panics). A no-op when no runner
 // is set. Mirrors dispatchWebhook.
-func (ts *TicketService) runWorkflows(event string, t *models.Ticket) {
+//
+// The run keeps ctx's values, not its cancellation: it goes on after the
+// request that fired the event has finished.
+func (ts *TicketService) runWorkflows(ctx context.Context, event string, t *models.Ticket) {
 	if ts.Workflows == nil {
 		return
 	}
-	go ts.Workflows.RunForEvent(event, t)
+	go ts.Workflows.RunForEventContext(context.WithoutCancel(ctx), event, t)
 }
 
 // ticketWebhookPayload builds the standard ticket payload object, mirroring the

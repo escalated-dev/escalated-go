@@ -93,7 +93,12 @@ shape ziggy-js reads (`{url, port, defaults, routes, location}`, each route
 <script>{{ .escalatedRouteHelper }}</script>
 ```
 
-With your own `Renderer`, print `renderer.RouteHelperScript` there instead.
+With your own `Renderer`, print `renderer.RouteHelperScript` there instead,
+and build each page's props with `renderer.SharedProps(r, props)`: it adds
+the props Escalated shares with every page (`ziggy`, the `escalated` object
+and anything added with `renderer.WithShared`), merged as
+`InertiaRenderer` merges them, so your renderer (a host framework's own
+Inertia adapter, say) need not render through `InertiaRenderer` to get them.
 The helper does nothing when `window.route` is already a function (ziggy-js,
 or your own), reads `window.Ziggy.routes` first when you set it, and answers
 `#` (with a console warning) for a name it does not know.

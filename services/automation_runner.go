@@ -47,12 +47,19 @@ func NewAutomationRunner(db *sql.DB, logger *log.Logger, access ...*ticketaccess
 	return &AutomationRunner{DB: db, Logger: logger, Access: policy}
 }
 
-// Run evaluates all active automations and applies actions to matching
-// tickets. Returns the count of (automation × ticket) action applications.
+// Run is RunContext with context.Background().
+func (r *AutomationRunner) Run() (int, error) {
+	return r.RunContext(context.Background())
+}
+
+// RunContext evaluates all active automations and applies actions to
+// matching tickets. Returns the count of (automation × ticket) action
+// applications. The actions (and what they fire through Tickets) run under
+// ctx.
 //
 // Per-action and per-automation failures are logged and swallowed so a
 // single bad rule does not abort the rest.
-func (r *AutomationRunner) Run() (int, error) {
+func (r *AutomationRunner) RunContext(ctx context.Context) (int, error) {
 	rows, err := r.DB.Query(
 		r.query(`SELECT id, name, description, conditions, actions, active, position, last_run_at
 		   FROM escalated_automations
@@ -85,7 +92,7 @@ func (r *AutomationRunner) Run() (int, error) {
 
 	affected := 0
 	for _, automation := range automations {
-		n, err := r.runOne(automation)
+		n, err := r.runOne(ctx, automation)
 		if err != nil {
 			r.Logger.Printf("automation #%d (%s) failed: %v", automation.ID, automation.Name, err)
 			continue
@@ -96,14 +103,14 @@ func (r *AutomationRunner) Run() (int, error) {
 	return affected, nil
 }
 
-func (r *AutomationRunner) runOne(automation models.Automation) (int, error) {
+func (r *AutomationRunner) runOne(ctx context.Context, automation models.Automation) (int, error) {
 	tickets, err := r.findMatchingTickets(automation)
 	if err != nil {
 		return 0, err
 	}
 
 	for _, ticket := range tickets {
-		r.executeActions(automation, ticket)
+		r.executeActions(ctx, automation, ticket)
 	}
 
 	if _, err := r.DB.Exec(
@@ -223,7 +230,7 @@ func (r *AutomationRunner) findMatchingTickets(a models.Automation) ([]models.Ti
 	return tickets, rows.Err()
 }
 
-func (r *AutomationRunner) executeActions(a models.Automation, t models.Ticket) {
+func (r *AutomationRunner) executeActions(ctx context.Context, a models.Automation, t models.Ticket) {
 	var actions []models.AutomationAction
 	if len(a.Actions) > 0 {
 		if err := json.Unmarshal(a.Actions, &actions); err != nil {
@@ -233,20 +240,20 @@ func (r *AutomationRunner) executeActions(a models.Automation, t models.Ticket) 
 	}
 
 	for _, action := range actions {
-		if err := r.runAction(a, t, action); err != nil {
+		if err := r.runAction(ctx, a, t, action); err != nil {
 			r.Logger.Printf("automation #%d action %s on ticket #%d failed: %v",
 				a.ID, action.Type, t.ID, err)
 		}
 	}
 }
 
-func (r *AutomationRunner) runAction(a models.Automation, t models.Ticket, action models.AutomationAction) error {
+func (r *AutomationRunner) runAction(ctx context.Context, a models.Automation, t models.Ticket, action models.AutomationAction) error {
 	switch action.Type {
 	case "change_status":
 		// The editor sends the slug ("closed"); toInt made it 0 (open). A
 		// custom status's slug sets its category's anchor and the custom
 		// status; a built-in clears it.
-		status, custom, err := resolveStatusDirect(context.Background(), r.DB, r.query, action.Value)
+		status, custom, err := resolveStatusDirect(ctx, r.DB, r.query, action.Value)
 		if err != nil {
 			return err
 		}
@@ -272,7 +279,7 @@ func (r *AutomationRunner) runAction(a models.Automation, t models.Ticket, actio
 		)
 		return err
 	case "assign":
-		if r.Access != nil && !r.Access.CanViewUser(context.Background(), models.UserID(toString(action.Value)), t.ID, true) {
+		if r.Access != nil && !r.Access.CanViewUser(ctx, models.UserID(toString(action.Value)), t.ID, true) {
 			return fmt.Errorf("agent cannot access ticket")
 		}
 		_, err := r.DB.Exec(
@@ -294,7 +301,7 @@ func (r *AutomationRunner) runAction(a models.Automation, t models.Ticket, actio
 			return err
 		}
 		if r.Tickets != nil {
-			return r.Tickets.AddTag(context.Background(), t.ID, tagID, nil)
+			return r.Tickets.AddTag(ctx, t.ID, tagID, nil)
 		}
 		// Idempotent insert into the join table.
 		_, err = r.DB.Exec(

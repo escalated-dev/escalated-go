@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`renderer.SharedProps(r, props)`**: the props Escalated shares with every page (`ziggy`, `escalated`, everything added with `renderer.WithShared`), merged into a page's props as `InertiaRenderer` merges them, for a host's own `Renderer` (a framework's Inertia adapter) that would otherwise render each page twice to read them back. **`renderer.RootView(r)`** and **`renderer.ViewData(r)`** return the embedded admin's root view and view data (`escalatedNavigation`) for the same renderers. docs/ui-pages.md, docs/embedding-admin.md.
+- **`Escalated.DispatchNewsletters(ctx)`** runs the newsletter dispatcher once and returns, for a host scheduler (every minute), like `CheckSLA` and `RunPluginCron`. `StartNewsletterDispatcher` stays and shares its worker, so both keep one rate limit.
+- **`Config.Getenv`**: every setting that falls back to an environment variable (`ESCALATED_GUEST_ROUTES`, `ESCALATED_USER_KEY_TYPE`, `ESCALATED_EMBED*`, `ESCALATED_WIDGET_ALLOWED_ORIGINS`, `ESCALATED_ROLES_PERMISSIONS`, `ESCALATED_TWO_FACTOR*`, `ESCALATED_SSO*`) reads it through this lookup, for a framework that loads `.env` into its own configuration. Nil is `os.Getenv`: no change by default. Also `access.Config.Getenv` and `access.SSOOptions.ResolvedWith`. docs/configuration.md#settings-from-your-own-configuration.
+- **`Config.UserKeyType`** and **`escalated.Migrate(cfg)`**: the host user key type without the environment. `migrations.Options` with `migrations.MigrateWith` / `MigrateSQLiteWith`, and `migrations.UserIDColumnTypeFor`. `Migrate` / `MigrateSQLite` still read `ESCALATED_USER_KEY_TYPE`.
+- **`NotificationConfig.OmitMessageIDHeader`** (off by default): leaves `Message-ID` out of the notification headers, for a mailer that sets its own and refuses one in the headers; `In-Reply-To` and `References` still thread. **`services.Mail.MessageID`** carries the id Escalated chose either way. docs/notification-emails.md#threading.
+- Context-aware notification and runner methods: `Notifier.TicketCreatedContext`, `ReplyCreatedContext`, `TicketAssignedContext`, `StatusChangedContext`, `EscalatedContext`, `SLABreachedContext`; `EscalationService.EvaluateRulesContext`, `AutomationRunner.RunContext`, `WorkflowRunner.RunForEventContext`. The methods without a context call them with `context.Background()`.
+
+### Changed
+- **Notification emails carry the caller's context.** The ticket service passes the context of each change (the request, or the context given to `CheckSLA`, `RunEscalations`, `RunAutomations`) to `UserEmail`, the ticket access check and `MailSender.SendMail`, instead of `context.Background()`, without its cancellation, so a send that outlives the request still goes out. The agent panel's events and the workflow runs a change starts get it too.
+- **`Close` stops everything the instance runs in the background**: the runners started with `StartScheduler` (and `Scheduling.AutoStart`), `StartSLAChecker`, `StartPluginCron`, `StartRetentionPurger` and `StartNewsletterDispatcher`, waiting for a run in progress, and the plugin runtime, which is no longer started again on next use. It is safe to call more than once and from several goroutines, and a `Start*` method called after it starts nothing. Call it on shutdown (docs/configuration.md#shutdown).
+- `StartNewsletterDispatcher` logs a failed run instead of dropping the error.
+
+### Fixed
+- **The agent dashboard answers at `{RoutePrefix}/agent`** on the stdlib router, the path its route name gives, as well as at `{RoutePrefix}/agent/`. It was the subtree pattern `GET {RoutePrefix}/agent/`, so `/agent` answered with a redirect (a loop behind a host router that trims trailing slashes) and any unknown GET under `/agent/` served the dashboard; those now answer 404. chi already answered both.
+
 ## [0.2.15] - 2026-11-25
 ### Added
 - **`Config.GuestRoutes`** (env `ESCALATED_GUEST_ROUTES`; nil and unset keep them on): set it to false and the guest pages, the guest API and the mobile guest API are not registered on either router, and the `escalated.guest.*` names leave the route list.

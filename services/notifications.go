@@ -52,6 +52,11 @@ type Notifier struct {
 	DB *sql.DB
 	// Access, when set, skips agents who cannot see the ticket.
 	Access *ticketaccess.Access
+	// OmitMessageIDHeader leaves the Message-ID header out of Mail.Headers
+	// (Mail.MessageID still carries it), for a mailer that sets its own
+	// Message-ID and refuses one in the headers. In-Reply-To and References
+	// are still set.
+	OmitMessageIDHeader bool
 	// Sync sends inline instead of in a goroutine (tests).
 	Sync   bool
 	Logger *log.Logger
@@ -109,8 +114,15 @@ func (n *Notifier) followers(t *models.Ticket) []models.UserID {
 	return ids
 }
 
-// TicketCreated emails the requester and the assignee.
+// TicketCreated is TicketCreatedContext with context.Background().
 func (n *Notifier) TicketCreated(t *models.Ticket) {
+	n.TicketCreatedContext(context.Background(), t)
+}
+
+// TicketCreatedContext emails the requester and the assignee. ctx is the
+// context of the change: its values (not its cancellation) reach the
+// recipient lookups (UserEmail, the ticket access check) and Mailer.SendMail.
+func (n *Notifier) TicketCreatedContext(ctx context.Context, t *models.Ticket) {
 	var to []notifyTarget
 	if r, ok := requesterTarget(t); ok {
 		to = append(to, r)
@@ -120,12 +132,17 @@ func (n *Notifier) TicketCreated(t *models.Ticket) {
 	}
 	subject := fmt.Sprintf("[%s] New Ticket: %s", t.Reference, t.Subject)
 	body := "<p>A new support ticket has been created.</p>" + n.ticketLines(t)
-	n.send(t, to, subject, body, threadAnchor, 0)
+	n.send(ctx, t, to, subject, body, threadAnchor, 0)
 }
 
-// ReplyCreated emails about a public reply. A reply with no author is the
-// guest requester's own.
+// ReplyCreated is ReplyCreatedContext with context.Background().
 func (n *Notifier) ReplyCreated(t *models.Ticket, r *models.Reply) {
+	n.ReplyCreatedContext(context.Background(), t, r)
+}
+
+// ReplyCreatedContext emails about a public reply. A reply with no author is
+// the guest requester's own. ctx is as for TicketCreatedContext.
+func (n *Notifier) ReplyCreatedContext(ctx context.Context, t *models.Ticket, r *models.Reply) {
 	if r == nil || r.IsInternal {
 		return
 	}
@@ -155,22 +172,33 @@ func (n *Notifier) ReplyCreated(t *models.Ticket, r *models.Reply) {
 	}
 	subject := fmt.Sprintf("Re: [%s] %s", t.Reference, t.Subject)
 	body := "<p>A new reply has been added to your ticket.</p><blockquote>" + paragraphs(r.Body) + "</blockquote>"
-	n.send(t, to, subject, body, threadReply, r.ID)
+	n.send(ctx, t, to, subject, body, threadReply, r.ID)
 }
 
-// TicketAssigned emails the new assignee, unless they assigned it to
-// themselves.
+// TicketAssigned is TicketAssignedContext with context.Background().
 func (n *Notifier) TicketAssigned(t *models.Ticket, agentID models.UserID, causer *models.UserID) {
+	n.TicketAssignedContext(context.Background(), t, agentID, causer)
+}
+
+// TicketAssignedContext emails the new assignee, unless they assigned it to
+// themselves. ctx is as for TicketCreatedContext.
+func (n *Notifier) TicketAssignedContext(ctx context.Context, t *models.Ticket, agentID models.UserID, causer *models.UserID) {
 	if agentID.Empty() || sameUser(causer, agentID) {
 		return
 	}
 	subject := fmt.Sprintf("[%s] Ticket Assigned to You", t.Reference)
 	body := "<p>A ticket has been assigned to you.</p>" + n.ticketLines(t)
-	n.send(t, []notifyTarget{{userID: agentID, agent: true}}, subject, body, threadNotice, 0)
+	n.send(ctx, t, []notifyTarget{{userID: agentID, agent: true}}, subject, body, threadNotice, 0)
 }
 
-// StatusChanged emails the requester and followers, except the causer.
+// StatusChanged is StatusChangedContext with context.Background().
 func (n *Notifier) StatusChanged(t *models.Ticket, oldStatus, newStatus int, causer *models.UserID) {
+	n.StatusChangedContext(context.Background(), t, oldStatus, newStatus, causer)
+}
+
+// StatusChangedContext emails the requester and followers, except the
+// causer. ctx is as for TicketCreatedContext.
+func (n *Notifier) StatusChangedContext(ctx context.Context, t *models.Ticket, oldStatus, newStatus int, causer *models.UserID) {
 	if oldStatus == newStatus {
 		return
 	}
@@ -188,21 +216,32 @@ func (n *Notifier) StatusChanged(t *models.Ticket, oldStatus, newStatus int, cau
 	subject := fmt.Sprintf("[%s] Status Updated: %s", t.Reference, label)
 	body := "<p>The status of your ticket has been updated.</p>" +
 		"<p><strong>From:</strong> " + html.EscapeString(statusLabel(oldStatus)) + "<br><strong>To:</strong> " + html.EscapeString(label) + "</p>"
-	n.send(t, to, subject, body, threadNotice, 0)
+	n.send(ctx, t, to, subject, body, threadNotice, 0)
 }
 
-// Escalated emails the assignee.
+// Escalated is EscalatedContext with context.Background().
 func (n *Notifier) Escalated(t *models.Ticket) {
+	n.EscalatedContext(context.Background(), t)
+}
+
+// EscalatedContext emails the assignee. ctx is as for TicketCreatedContext.
+func (n *Notifier) EscalatedContext(ctx context.Context, t *models.Ticket) {
 	if t.AssignedTo == nil || t.AssignedTo.Empty() {
 		return
 	}
 	subject := fmt.Sprintf("[Escalated] [%s] %s", t.Reference, t.Subject)
 	body := "<p>A ticket has been escalated.</p>" + n.ticketLines(t)
-	n.send(t, []notifyTarget{{userID: *t.AssignedTo, agent: true}}, subject, body, threadNotice, 0)
+	n.send(ctx, t, []notifyTarget{{userID: *t.AssignedTo, agent: true}}, subject, body, threadNotice, 0)
 }
 
-// SLABreached emails the assignee. kind is first_response or resolution.
+// SLABreached is SLABreachedContext with context.Background().
 func (n *Notifier) SLABreached(t *models.Ticket, kind string) {
+	n.SLABreachedContext(context.Background(), t, kind)
+}
+
+// SLABreachedContext emails the assignee. kind is first_response or
+// resolution. ctx is as for TicketCreatedContext.
+func (n *Notifier) SLABreachedContext(ctx context.Context, t *models.Ticket, kind string) {
 	if t.AssignedTo == nil || t.AssignedTo.Empty() {
 		return
 	}
@@ -213,7 +252,7 @@ func (n *Notifier) SLABreached(t *models.Ticket, kind string) {
 	subject := fmt.Sprintf("[SLA Breach] [%s] %s SLA Breached", t.Reference, label)
 	body := "<p>An SLA has been breached on ticket " + html.EscapeString(t.Reference) + ".</p>" +
 		"<p><strong>Type:</strong> " + label + " SLA</p>" + n.ticketLines(t)
-	n.send(t, []notifyTarget{{userID: *t.AssignedTo, agent: true}}, subject, body, threadNotice, 0)
+	n.send(ctx, t, []notifyTarget{{userID: *t.AssignedTo, agent: true}}, subject, body, threadNotice, 0)
 }
 
 type threadKind int
@@ -248,17 +287,23 @@ func paragraphs(body string) string {
 	return strings.ReplaceAll(html.EscapeString(body), "\n", "<br>")
 }
 
-func (n *Notifier) send(t *models.Ticket, targets []notifyTarget, subject, body string, kind threadKind, replyID int64) {
+// send emails targets. The lookups and sends run under ctx's values without
+// its cancellation or deadline: they go on in the background after the
+// request that caused them has finished.
+func (n *Notifier) send(ctx context.Context, t *models.Ticket, targets []notifyTarget, subject, body string, kind threadKind, replyID int64) {
 	if n == nil || n.Mailer == nil || len(targets) == 0 {
 		return
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = context.WithoutCancel(ctx)
 	run := func() {
 		defer func() {
 			if rec := recover(); rec != nil {
 				n.logger().Printf("escalated notifications: panic on ticket #%d: %v", t.ID, rec)
 			}
 		}()
-		ctx := context.Background()
 		seen := map[string]bool{}
 		for _, target := range targets {
 			address := target.guest
@@ -297,16 +342,20 @@ func (n *Notifier) send(t *models.Ticket, targets []notifyTarget, subject, body 
 func (n *Notifier) message(t *models.Ticket, to, subject, body string, kind threadKind, replyID int64, agent bool) Mail {
 	root := email.BuildMessageID(t.ID, 0, n.domain())
 	headers := map[string]string{}
+	messageID := ""
 	switch kind {
 	case threadAnchor:
-		headers["Message-ID"] = root
+		messageID = root
 	case threadReply:
-		headers["Message-ID"] = email.BuildMessageID(t.ID, replyID, n.domain())
+		messageID = email.BuildMessageID(t.ID, replyID, n.domain())
 		headers["In-Reply-To"] = root
 		headers["References"] = root
 	default:
 		headers["In-Reply-To"] = root
 		headers["References"] = root
+	}
+	if messageID != "" && !n.OmitMessageIDHeader {
+		headers["Message-ID"] = messageID
 	}
 	url := ""
 	if n.TicketURL != nil {
@@ -327,13 +376,14 @@ func (n *Notifier) message(t *models.Ticket, to, subject, body string, kind thre
 		text += "\n\nView the ticket: " + url
 	}
 	return Mail{
-		To:      to,
-		From:    n.From,
-		ReplyTo: BuildSignedReplyTo(t.ID, n.InboundSecret, n.domain()),
-		Subject: subject,
-		Text:    text,
-		HTML:    htmlBody,
-		Headers: headers,
+		To:        to,
+		From:      n.From,
+		ReplyTo:   BuildSignedReplyTo(t.ID, n.InboundSecret, n.domain()),
+		Subject:   subject,
+		Text:      text,
+		HTML:      htmlBody,
+		Headers:   headers,
+		MessageID: messageID,
 	}
 }
 

@@ -84,9 +84,13 @@ type Escalated struct {
 	// was given.
 	setupProblems []string
 
-	// stopScheduler stops the scheduler Config.Scheduling.AutoStart started.
-	stopScheduler     func()
+	// background holds the stop functions of the runners started through
+	// the Start* methods (and Config.Scheduling.AutoStart), for Close.
+	background        background
 	schedulerWarnedAt atomic.Int64
+
+	newsletterOnce   sync.Once
+	newsletterWorker *newsletter.Worker
 
 	routeNamesState
 }
@@ -304,13 +308,21 @@ func adminBase(cfg Config) string {
 	return (&Escalated{Config: cfg}).AdminBase()
 }
 
-// Close stops what New started in the background: the plugin runtime and,
-// with Config.Scheduling.AutoStart, the scheduler.
+// Close stops everything the instance runs in the background: the runners
+// started with StartScheduler (and Config.Scheduling.AutoStart),
+// StartSLAChecker, StartPluginCron, StartRetentionPurger and
+// StartNewsletterDispatcher, waiting for a run in progress to return, and the
+// SDK plugin runtime, which is not started again afterwards. Hosts should
+// call it on shutdown, after the HTTP server has stopped taking requests.
+//
+// Close is safe to call more than once and from several goroutines: calls
+// after the first do nothing. A Start* method called after Close starts
+// nothing. It does not wait for work handed to goroutines on the way
+// (notification emails, webhook deliveries, workflow runs, an import started
+// without Config.ImportDispatcher), and it does not close Config.DB, which
+// belongs to the host.
 func (e *Escalated) Close() {
-	if e.stopScheduler != nil {
-		e.stopScheduler()
-		e.stopScheduler = nil
-	}
+	e.background.close()
 	e.Plugins.Close()
 }
 
@@ -326,46 +338,72 @@ func finish(e *Escalated, err error) (*Escalated, error) {
 	return autoStartScheduler(e), nil
 }
 
-// StartNewsletterDispatcher starts the optional minute-cadence newsletter
-// worker. The returned function stops the goroutine. When newsletters are
-// disabled, the worker is inert and performs no database work.
+// StartNewsletterDispatcher runs DispatchNewsletters every minute until ctx
+// is done or the returned function is called (Close stops it too). Errors
+// are logged and the next run goes ahead as usual. When newsletters are
+// disabled, each run does nothing and performs no database work.
 func (e *Escalated) StartNewsletterDispatcher(ctx context.Context) func() {
-	cfg := e.Config
-	sqlStore := newsletter.NewSQLStore(cfg.DB, cfg.TablePrefix, cfg.DatabaseDialect)
-	bounces := newsletter.NewBounceSuppressionStore(sqlStore)
-	segments := newsletter.NewContactSegmentResolver(sqlStore)
-	planner := newsletter.NewNewsletterPlanner(sqlStore, segments, bounces)
-	renderer := newsletter.NewRenderer(newsletter.Config{
-		BaseURL:             cfg.Newsletters.BaseURL,
-		DefaultTheme:        cfg.Newsletters.DefaultTheme,
-		TrackingEnabled:     cfg.Newsletters.TrackingEnabled,
-		ThemesDir:           cfg.Newsletters.ThemesDir,
-		BatchSize:           cfg.Newsletters.BatchSize,
-		ClaimTimeoutMinutes: cfg.Newsletters.ClaimTimeoutMinutes,
-		AutoPauseBounceRate: cfg.Newsletters.AutoPauseBounceRate,
-		AutoPauseThreshold:  cfg.Newsletters.AutoPauseThreshold,
-		EnableNewsletters:   cfg.EnableNewsletters,
-		Brand: newsletter.Brand{
-			Name:            cfg.Newsletters.BrandName,
-			Accent:          cfg.Newsletters.BrandAccent,
-			LogoURL:         cfg.Newsletters.BrandLogoURL,
-			PhysicalAddress: cfg.Newsletters.BrandPhysicalAddress,
-		},
+	return e.every(ctx, time.Minute, func(ctx context.Context) {
+		if err := e.DispatchNewsletters(ctx); err != nil {
+			log.Printf("escalated: newsletter dispatch: %v", err)
+		}
 	})
-	var mailer newsletter.Mailer
-	if cfg.NewsletterMailer != nil {
-		mailer = newsletterMailerBridge{mailer: cfg.NewsletterMailer}
-	}
-	dispatcher := newsletter.NewNewsletterDispatcher(sqlStore, renderer, mailer, newsletter.DispatcherConfig{
-		EnableNewsletters:   cfg.EnableNewsletters,
-		BatchSize:           cfg.Newsletters.BatchSize,
-		RateLimitPerMinute:  cfg.Newsletters.RateLimitPerMinute,
-		ClaimTimeoutMinutes: cfg.Newsletters.ClaimTimeoutMinutes,
-		AutoPauseBounceRate: cfg.Newsletters.AutoPauseBounceRate,
-		AutoPauseThreshold:  cfg.Newsletters.AutoPauseThreshold,
-		BaseURL:             cfg.Newsletters.BaseURL,
+}
+
+// DispatchNewsletters runs the newsletter dispatcher once and returns: it
+// plans the scheduled newsletters that are due, then sends the next batch of
+// deliveries (Config.Newsletters.BatchSize, within RateLimitPerMinute),
+// finalizes the newsletters that are done and pauses those over the bounce
+// threshold. Call it from the host's scheduler every minute, or use
+// StartNewsletterDispatcher. It does nothing while Config.EnableNewsletters
+// is off, or while another call on this instance is still running.
+func (e *Escalated) DispatchNewsletters(ctx context.Context) error {
+	return e.newsletters().Tick(ctx)
+}
+
+// newsletters is the instance's newsletter worker, built on first use, so
+// DispatchNewsletters and StartNewsletterDispatcher share one per-minute
+// rate limit.
+func (e *Escalated) newsletters() *newsletter.Worker {
+	e.newsletterOnce.Do(func() {
+		cfg := e.Config
+		sqlStore := newsletter.NewSQLStore(cfg.DB, cfg.TablePrefix, cfg.DatabaseDialect)
+		bounces := newsletter.NewBounceSuppressionStore(sqlStore)
+		segments := newsletter.NewContactSegmentResolver(sqlStore)
+		planner := newsletter.NewNewsletterPlanner(sqlStore, segments, bounces)
+		renderer := newsletter.NewRenderer(newsletter.Config{
+			BaseURL:             cfg.Newsletters.BaseURL,
+			DefaultTheme:        cfg.Newsletters.DefaultTheme,
+			TrackingEnabled:     cfg.Newsletters.TrackingEnabled,
+			ThemesDir:           cfg.Newsletters.ThemesDir,
+			BatchSize:           cfg.Newsletters.BatchSize,
+			ClaimTimeoutMinutes: cfg.Newsletters.ClaimTimeoutMinutes,
+			AutoPauseBounceRate: cfg.Newsletters.AutoPauseBounceRate,
+			AutoPauseThreshold:  cfg.Newsletters.AutoPauseThreshold,
+			EnableNewsletters:   cfg.EnableNewsletters,
+			Brand: newsletter.Brand{
+				Name:            cfg.Newsletters.BrandName,
+				Accent:          cfg.Newsletters.BrandAccent,
+				LogoURL:         cfg.Newsletters.BrandLogoURL,
+				PhysicalAddress: cfg.Newsletters.BrandPhysicalAddress,
+			},
+		})
+		var mailer newsletter.Mailer
+		if cfg.NewsletterMailer != nil {
+			mailer = newsletterMailerBridge{mailer: cfg.NewsletterMailer}
+		}
+		dispatcher := newsletter.NewNewsletterDispatcher(sqlStore, renderer, mailer, newsletter.DispatcherConfig{
+			EnableNewsletters:   cfg.EnableNewsletters,
+			BatchSize:           cfg.Newsletters.BatchSize,
+			RateLimitPerMinute:  cfg.Newsletters.RateLimitPerMinute,
+			ClaimTimeoutMinutes: cfg.Newsletters.ClaimTimeoutMinutes,
+			AutoPauseBounceRate: cfg.Newsletters.AutoPauseBounceRate,
+			AutoPauseThreshold:  cfg.Newsletters.AutoPauseThreshold,
+			BaseURL:             cfg.Newsletters.BaseURL,
+		})
+		e.newsletterWorker = newsletter.NewWorker(sqlStore, planner, dispatcher, func() bool { return cfg.EnableNewsletters })
 	})
-	return newsletter.NewWorker(sqlStore, planner, dispatcher, func() bool { return cfg.EnableNewsletters }).Start(ctx)
+	return e.newsletterWorker
 }
 
 func applyDefaults(cfg *Config) {
@@ -408,7 +446,15 @@ func applyDefaults(cfg *Config) {
 	if cfg.APITokenOwner == nil {
 		cfg.APITokenOwner = handlers.APITokenOwnerFromDirectory(cfg.UserDirectory)
 	}
-	cfg.UI.Embed = resolveEmbed(cfg.UI.Embed)
+	cfg.UI.Embed = resolveEmbed(cfg.UI.Embed, cfg.getenv)
+	if cfg.Getenv != nil {
+		if cfg.Widget.AllowedOrigins == "" {
+			cfg.Widget.AllowedOrigins = cfg.Getenv(handlers.EnvWidgetAllowedOrigins)
+		}
+		if cfg.Access.Getenv == nil {
+			cfg.Access.Getenv = cfg.Getenv
+		}
+	}
 	tokenAwareChecks(cfg)
 }
 
@@ -543,28 +589,17 @@ func (e *Escalated) CheckSLA(ctx context.Context, warningMinutes int) (breaches,
 }
 
 // StartSLAChecker runs CheckSLA every interval (one minute when <= 0) with
-// the default warning window until ctx is done or the returned function is
-// called. Errors are logged and the next tick runs as usual.
+// the default warning window until ctx is done, the returned function is
+// called or Close runs. Errors are logged and the next tick runs as usual.
 func (e *Escalated) StartSLAChecker(ctx context.Context, interval time.Duration) func() {
 	if interval <= 0 {
 		interval = time.Minute
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if _, _, err := e.CheckSLA(ctx, 0); err != nil {
-					log.Printf("escalated: SLA check: %v", err)
-				}
-			}
+	return e.every(ctx, interval, func(ctx context.Context) {
+		if _, _, err := e.CheckSLA(ctx, 0); err != nil {
+			log.Printf("escalated: SLA check: %v", err)
 		}
-	}()
-	return cancel
+	})
 }
 
 // RunPluginCron runs the cron schedules of active SDK plugins that are due
@@ -575,10 +610,9 @@ func (e *Escalated) RunPluginCron(ctx context.Context) {
 }
 
 // StartPluginCron runs RunPluginCron at the start of every minute until ctx
-// is done or the returned function is called.
+// is done, the returned function is called or Close runs.
 func (e *Escalated) StartPluginCron(ctx context.Context) func() {
-	ctx, cancel := context.WithCancel(ctx)
-	go func() {
+	return e.run(ctx, func(ctx context.Context) {
 		for {
 			next := time.Now().Truncate(time.Minute).Add(time.Minute)
 			timer := time.NewTimer(time.Until(next))
@@ -590,8 +624,7 @@ func (e *Escalated) StartPluginCron(ctx context.Context) func() {
 				e.Plugins.RunDueCron(ctx, next)
 			}
 		}
-	}()
-	return cancel
+	})
 }
 
 // PurgeExpired applies the data retention settings (the admin Data retention
@@ -605,28 +638,17 @@ func (e *Escalated) PurgeExpired(ctx context.Context, dryRun bool) (*services.Re
 }
 
 // StartRetentionPurger runs PurgeExpired every interval (daily when <= 0)
-// until ctx is done or the returned function is called. Errors are logged
-// and the next tick runs as usual.
+// until ctx is done, the returned function is called or Close runs. Errors
+// are logged and the next tick runs as usual.
 func (e *Escalated) StartRetentionPurger(ctx context.Context, interval time.Duration) func() {
 	if interval <= 0 {
 		interval = 24 * time.Hour
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if _, err := e.PurgeExpired(ctx, false); err != nil {
-					log.Printf("escalated: retention purge: %v", err)
-				}
-			}
+	return e.every(ctx, interval, func(ctx context.Context) {
+		if _, err := e.PurgeExpired(ctx, false); err != nil {
+			log.Printf("escalated: retention purge: %v", err)
 		}
-	}()
-	return cancel
+	})
 }
 
 func newGuestAccess(cfg Config) *services.GuestAccess {
@@ -680,6 +702,8 @@ func newNotifier(cfg Config, access *ticketaccess.Access) *services.Notifier {
 		DB:            cfg.DB,
 		Access:        access,
 		Sync:          n.Sync,
+
+		OmitMessageIDHeader: n.OmitMessageIDHeader,
 	}
 }
 
@@ -833,7 +857,7 @@ func (e *Escalated) SSOOptions() access.SSOOptions {
 	if o.BaseURL == "" {
 		o.BaseURL = e.Config.Notifications.BaseURL
 	}
-	return o.Resolved()
+	return o.ResolvedWith(e.Config.Access.Getenv)
 }
 
 // SSO returns single sign-on over the settings store: the provider chosen

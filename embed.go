@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/escalated-dev/escalated-go/access"
@@ -89,29 +88,30 @@ func (c *Config) EmbedAdmin(opts EmbedConfig) {
 	c.UI.Embed = opts
 }
 
-// resolveEmbed applies the environment and the defaults.
-func resolveEmbed(e EmbedConfig) EmbedConfig {
+// resolveEmbed applies the environment (read through getenv) and the
+// defaults.
+func resolveEmbed(e EmbedConfig, getenv func(string) string) EmbedConfig {
 	if !e.Enabled {
-		switch strings.ToLower(strings.TrimSpace(os.Getenv("ESCALATED_EMBED"))) {
+		switch strings.ToLower(strings.TrimSpace(getenv("ESCALATED_EMBED"))) {
 		case "1", "true", "on", "yes":
 			e.Enabled = true
 		}
 	}
 	if e.Mode == "" {
-		e.Mode = strings.ToLower(strings.TrimSpace(os.Getenv("ESCALATED_EMBED_MODE")))
+		e.Mode = strings.ToLower(strings.TrimSpace(getenv("ESCALATED_EMBED_MODE")))
 	}
 	if e.Mode != EmbedModeIframe {
 		e.Mode = EmbedModeLayout
 	}
 	if e.Prefix == "" {
-		e.Prefix = os.Getenv("ESCALATED_EMBED_PREFIX")
+		e.Prefix = getenv("ESCALATED_EMBED_PREFIX")
 	}
 	e.Prefix = strings.Trim(strings.TrimSpace(e.Prefix), "/")
 	if e.Prefix == "" {
 		e.Prefix = DefaultEmbedPrefix
 	}
 	if e.FrameAncestors == nil {
-		if env := os.Getenv("ESCALATED_EMBED_FRAME_ANCESTORS"); env != "" {
+		if env := getenv("ESCALATED_EMBED_FRAME_ANCESTORS"); env != "" {
 			e.FrameAncestors = strings.Split(env, ",")
 		}
 	}

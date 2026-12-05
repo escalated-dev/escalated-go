@@ -39,3 +39,12 @@ The package ships:
 - `migrations/20260522000001_create_escalated_newsletter_system.sql` — goose SQL migration
 
 Follow-up PR will add the Store interfaces for newsletters (postgres + sqlite) and the planner/dispatcher/tracker services that consume them.
+
+## Sending
+
+With `Config.EnableNewsletters` on and a `Config.NewsletterMailer`, call
+`esc.DispatchNewsletters(ctx)` from your scheduler every minute: it plans the
+scheduled newsletters that are due, sends the next batch within
+`Newsletters.RateLimitPerMinute`, and returns. Or start
+`esc.StartNewsletterDispatcher(ctx)` once, which runs it every minute until
+`esc.Close()`. Both use one worker per instance, so they share the rate limit.

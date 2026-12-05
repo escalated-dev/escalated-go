@@ -275,7 +275,9 @@ func nativeEntry(p Plugin) (*entry, error) {
 	return e, nil
 }
 
-// Close stops the plugin runtime, if one is running.
+// Close stops the plugin runtime, if one is running, and keeps it from
+// starting again: SDK plugins are unavailable afterwards. Safe to call more
+// than once.
 func (h *Host) Close() {
 	if h != nil && h.bridge != nil {
 		h.bridge.close()

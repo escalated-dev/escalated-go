@@ -9,11 +9,48 @@ import (
 	"strings"
 )
 
+// EnvUserKeyType is the environment variable an empty Options.UserKeyType
+// reads.
+const EnvUserKeyType = "ESCALATED_USER_KEY_TYPE"
+
+// Options configure MigrateWith and MigrateSQLiteWith.
+type Options struct {
+	// UserKeyType is the kind of key the host's users have: "uuid",
+	// "string" or "varchar" create every host user id column as
+	// VARCHAR(255); "int", "bigint" or anything else as BIGINT. Empty reads
+	// ESCALATED_USER_KEY_TYPE through Getenv.
+	UserKeyType string
+
+	// Getenv reads ESCALATED_USER_KEY_TYPE when UserKeyType is empty. Nil is
+	// os.Getenv.
+	Getenv func(key string) string
+}
+
+// userIDColumnType is the column type for a host user id under o.
+func (o Options) userIDColumnType() string {
+	keyType := o.UserKeyType
+	if strings.TrimSpace(keyType) == "" {
+		getenv := o.Getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		keyType = getenv(EnvUserKeyType)
+	}
+	return UserIDColumnTypeFor(keyType)
+}
+
 // UserIDColumnType returns the SQL column type for a host user id.
 // Default BIGINT (existing behavior). Set ESCALATED_USER_KEY_TYPE=uuid|string
 // (or varchar) to use VARCHAR(255) for UUID/string-keyed hosts.
 func UserIDColumnType() string {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("ESCALATED_USER_KEY_TYPE"))) {
+	return Options{}.userIDColumnType()
+}
+
+// UserIDColumnTypeFor returns the SQL column type for a host user id of the
+// given key type: VARCHAR(255) for "uuid", "string" or "varchar" (any case),
+// BIGINT otherwise.
+func UserIDColumnTypeFor(keyType string) string {
+	switch strings.ToLower(strings.TrimSpace(keyType)) {
 	case "uuid", "string", "varchar":
 		return "VARCHAR(255)"
 	default:
@@ -31,14 +68,24 @@ func UserIDColumnType() string {
 // instant shifted by the server's offset, which showed up as a retry scheduled
 // a minute ahead coming back hours in the past. These columns all mean an
 // instant, and TIMESTAMPTZ is the type that stores one.
+//
+// The host user id columns follow ESCALATED_USER_KEY_TYPE; MigrateWith takes
+// it as an option instead.
 func Migrate(db *sql.DB, prefix string) error {
-	stmts := append(migrationStatements(prefix), postgresUpgradeStatements(prefix)...)
+	return MigrateWith(db, prefix, Options{})
+}
+
+// MigrateWith is Migrate with options: the host user key type without the
+// process environment.
+func MigrateWith(db *sql.DB, prefix string, opts Options) error {
+	userCol := opts.userIDColumnType()
+	stmts := append(migrationStatements(prefix, userCol), postgresUpgradeStatements(prefix)...)
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("migration error: %w\nSQL: %s", err, stmt)
 		}
 	}
-	return upgradeTicketAccess(db, prefix, true)
+	return upgradeTicketAccess(db, prefix, true, userCol)
 }
 
 // postgresUpgradeStatements bring an existing PostgreSQL schema forward where a
@@ -75,8 +122,7 @@ $$`, p+"escalation_rules"),
 	}
 }
 
-func migrationStatements(p string) []string {
-	userCol := UserIDColumnType()
+func migrationStatements(p, userCol string) []string {
 	// Use TEXT for JSON columns — works on both PostgreSQL (json/jsonb also accepts TEXT) and SQLite.
 	// PostgreSQL users can alter these to jsonb after migration if desired.
 	stmts := []string{
@@ -624,10 +670,10 @@ func migrationStatements(p string) []string {
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%scontact_opt_out ON %s (marketing_opt_out_at)", p, p+"contacts"),
 	}
 
-	stmts = append(append(append(stmts, indexes...), engineAddonStatements(p)...), ticketStatusStatements(p)...)
-	stmts = append(stmts, importStatements(p)...)
+	stmts = append(append(append(stmts, indexes...), engineAddonStatements(p, userCol)...), ticketStatusStatements(p)...)
+	stmts = append(stmts, importStatements(p, userCol)...)
 	stmts = append(stmts, pluginStatements(p)...)
-	stmts = append(stmts, roleStatements(p)...)
+	stmts = append(stmts, roleStatements(p, userCol)...)
 	stmts = append(stmts, savedViewStatements(p, userCol)...)
 	stmts = append(stmts, agentPanelStatements(p)...)
 	return append(stmts, ssoStatements(p)...)
@@ -724,7 +770,7 @@ func ssoStatements(p string) []string {
 // role_permission and role_user. role_user.user_id follows
 // ESCALATED_USER_KEY_TYPE. The permissions and system roles are seeded by
 // access.Store.Seed (Escalated.Roles().Seed), not here.
-func roleStatements(p string) []string {
+func roleStatements(p, userCol string) []string {
 	return []string{
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id BIGSERIAL PRIMARY KEY,
@@ -753,7 +799,7 @@ func roleStatements(p string) []string {
 			user_id %s NOT NULL,
 			role_id BIGINT NOT NULL REFERENCES %s(id) ON DELETE CASCADE,
 			PRIMARY KEY (user_id, role_id)
-		)`, p+"role_user", UserIDColumnType(), p+"roles"),
+		)`, p+"role_user", userCol, p+"roles"),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%srole_user_role ON %s (role_id)", p, p+"role_user"),
 	}
 }
@@ -794,7 +840,7 @@ func pluginStatements(p string) []string {
 // import_jobs (status, sealed credentials, mappings, progress, error log) and
 // import_source_maps (which Escalated record each source record became). The
 // job id is a UUID string made by services.ImportService.
-func importStatements(p string) []string {
+func importStatements(p, userCol string) []string {
 	return []string{
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id VARCHAR(36) PRIMARY KEY,
@@ -809,7 +855,7 @@ func importStatements(p string) []string {
 			completed_at TIMESTAMPTZ,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-		)`, p+"import_jobs", UserIDColumnType()),
+		)`, p+"import_jobs", userCol),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%simport_job_status ON %s (status)", p, p+"import_jobs"),
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
 			id BIGSERIAL PRIMARY KEY,
@@ -853,8 +899,7 @@ func ticketStatusStatements(p string) []string {
 // inline Migrate path the library actually runs. Column types match those
 // .sql definitions (INTEGER flags/counts, TEXT user columns) so the existing
 // handlers behave identically. Mirrors the create_* .sql migrations.
-func engineAddonStatements(p string) []string {
-	userCol := UserIDColumnType()
+func engineAddonStatements(p, userCol string) []string {
 	return []string{
 		// Escalation rules (time-based). sort_order/is_active avoid the SQL
 		// reserved word `order`; the JSON contract exposes order/is_active.
@@ -1129,17 +1174,23 @@ func engineAddonStatements(p string) []string {
 // MigrateSQLite runs migrations with SQLite-compatible syntax.
 // SQLite does not support BIGSERIAL, so this version uses INTEGER PRIMARY KEY.
 func MigrateSQLite(db *sql.DB, prefix string) error {
-	for _, stmt := range sqliteMigrationStatements(prefix) {
+	return MigrateSQLiteWith(db, prefix, Options{})
+}
+
+// MigrateSQLiteWith is MigrateSQLite with options (see MigrateWith).
+func MigrateSQLiteWith(db *sql.DB, prefix string, opts Options) error {
+	userCol := opts.userIDColumnType()
+	for _, stmt := range sqliteMigrationStatements(prefix, userCol) {
 		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("migration error: %w\nSQL: %s", err, stmt)
 		}
 	}
-	return upgradeTicketAccess(db, prefix, false)
+	return upgradeTicketAccess(db, prefix, false, userCol)
 }
 
-func sqliteMigrationStatements(p string) []string {
+func sqliteMigrationStatements(p, userCol string) []string {
 	// Take the PostgreSQL statements and adapt for SQLite
-	stmts := migrationStatements(p)
+	stmts := migrationStatements(p, userCol)
 	var result []string
 	for _, s := range stmts {
 		// SQLite has no TIMESTAMPTZ, and its type affinity does not recognise

@@ -195,6 +195,11 @@ cfg.EmbedAdmin(escalated.EmbedConfig{
 })
 ```
 
+With a `Renderer` of your own (a host framework's Inertia adapter), the root
+view is yours to pick: `renderer.RootView(r)` returns `RootView` on embedded
+admin requests and `renderer.ViewData(r)` the view data
+(`escalatedNavigation`), for a full page load.
+
 `RootView` is an `html/template` file parsed the way the renderer's own root
 template is (`renderer.NewInertiaRenderer`), with the same data: `page`
 (render it with `marshal`), `escalatedRouteHelper`, plus

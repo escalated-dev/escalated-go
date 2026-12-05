@@ -47,15 +47,24 @@ func TestEveryBuiltInRouteResolvesOnTheRealRouters(t *testing.T) {
 			if !chiRouter.Match(chi.NewRouteContext(), method, path) {
 				t.Errorf("chi: %s %s (%s) is not mounted", method, path, name)
 			}
-			matchPath := path
-			if strings.HasSuffix(route.URI, "/agent") {
-				// The ServeMux dashboard pattern is the subtree "/agent/".
-				matchPath += "/"
-			}
-			req := httptest.NewRequest(method, matchPath, nil)
-			if _, pattern := inner.Handler(req); pattern == "" {
-				t.Errorf("stdlib: %s %s (%s) is not mounted", method, matchPath, name)
+			// The path exactly as the route list names it: a pattern that
+			// only answers with a redirect (a subtree pattern reached
+			// without its trailing slash) does not count.
+			req := httptest.NewRequest(method, path, nil)
+			if _, pattern := inner.Handler(req); pattern == "" || redirectsOnly(pattern, path) {
+				t.Errorf("stdlib: %s %s (%s) is not mounted", method, path, name)
 			}
 		}
 	}
+}
+
+// redirectsOnly reports whether the ServeMux reaches path through pattern
+// only by redirecting: the subtree pattern "GET /x/" for the path "/x", for
+// which Handler returns the pattern the redirect leads to.
+func redirectsOnly(pattern, path string) bool {
+	_, p, _ := strings.Cut(pattern, " ")
+	if p == "" {
+		p = pattern
+	}
+	return p == path+"/"
 }

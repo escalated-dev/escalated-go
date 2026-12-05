@@ -57,11 +57,18 @@ func NewWorkflowRunner(db *sql.DB, logger *log.Logger, access ...*ticketaccess.A
 	return &WorkflowRunner{DB: db, Logger: logger, Access: policy}
 }
 
-// RunForEvent evaluates and runs every active workflow subscribed to event
-// against the ticket. It is safe to call in a goroutine: a panic in any single
-// workflow is recovered and logged so it can never take down the process or the
-// ticket mutation that scheduled it.
+// RunForEvent is RunForEventContext with context.Background().
 func (r *WorkflowRunner) RunForEvent(event string, t *models.Ticket) {
+	r.RunForEventContext(context.Background(), event, t)
+}
+
+// RunForEventContext evaluates and runs every active workflow subscribed to
+// event against the ticket. ctx is the context of the change that fired the
+// event: the actions (and the ticket service changes and notifications they
+// cause) run under it. It is safe to call in a goroutine: a panic in any
+// single workflow is recovered and logged so it can never take down the
+// process or the ticket mutation that scheduled it.
+func (r *WorkflowRunner) RunForEventContext(ctx context.Context, event string, t *models.Ticket) {
 	if r == nil || r.DB == nil || t == nil {
 		return
 	}
@@ -84,7 +91,7 @@ func (r *WorkflowRunner) RunForEvent(event string, t *models.Ticket) {
 	td := ticketToData(t)
 	td.Tags = r.tagNames(t.ID)
 	for _, wf := range workflows {
-		if matched := r.runOne(wf, t, td, event); matched && wf.StopOnMatch {
+		if matched := r.runOne(ctx, wf, t, td, event); matched && wf.StopOnMatch {
 			break
 		}
 	}
@@ -143,7 +150,7 @@ func (r *WorkflowRunner) activeForEvent(event string) ([]models.Workflow, error)
 // writes exactly one workflow_logs row. Returns whether the conditions matched
 // (used to honor stop_on_match). A panic inside an action is recovered and
 // stamped on a failed log row so one bad workflow never aborts the rest.
-func (r *WorkflowRunner) runOne(wf models.Workflow, t *models.Ticket, td TicketData, event string) (matched bool) {
+func (r *WorkflowRunner) runOne(ctx context.Context, wf models.Workflow, t *models.Ticket, td TicketData, event string) (matched bool) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			r.logger().Printf("escalated workflow #%d panicked on ticket #%d: %v", wf.ID, t.ID, rec)
@@ -157,7 +164,7 @@ func (r *WorkflowRunner) runOne(wf models.Workflow, t *models.Ticket, td TicketD
 		return false
 	}
 
-	if err := r.executeActions(wf, t, td, parseWorkflowActions(wf.Actions)); err != nil {
+	if err := r.executeActions(ctx, wf, t, td, parseWorkflowActions(wf.Actions)); err != nil {
 		r.logger().Printf("escalated workflow #%d (%s) failed on ticket #%d: %v", wf.ID, wf.Name, t.ID, err)
 		r.writeLog(wf.ID, t.ID, event, "failed", wf.Actions, err.Error())
 		return true
@@ -171,12 +178,12 @@ func (r *WorkflowRunner) runOne(wf models.Workflow, t *models.Ticket, td TicketD
 // remaining actions to escalated_delayed_actions and stops (mirroring the
 // NestJS/Laravel executors). The first action error aborts the run so it can be
 // stamped on the log, matching the reference try/catch semantics.
-func (r *WorkflowRunner) executeActions(wf models.Workflow, t *models.Ticket, td TicketData, actions []WorkflowAction) error {
+func (r *WorkflowRunner) executeActions(ctx context.Context, wf models.Workflow, t *models.Ticket, td TicketData, actions []WorkflowAction) error {
 	for i, a := range actions {
 		if a.Type == "delay" {
 			return r.scheduleDelayed(wf, t, actions[i+1:], a)
 		}
-		if err := r.runAction(wf, t, td, a); err != nil {
+		if err := r.runAction(ctx, wf, t, td, a); err != nil {
 			return err
 		}
 	}
@@ -203,7 +210,7 @@ func (r *WorkflowRunner) scheduleDelayed(wf models.Workflow, t *models.Ticket, r
 // runAction applies a single workflow action to the ticket. Column/table names
 // match the live schema and the sibling AutomationRunner. Unknown action types
 // are skipped silently for forward-compat.
-func (r *WorkflowRunner) runAction(wf models.Workflow, t *models.Ticket, td TicketData, a WorkflowAction) error {
+func (r *WorkflowRunner) runAction(ctx context.Context, wf models.Workflow, t *models.Ticket, td TicketData, a WorkflowAction) error {
 	switch a.Type {
 	case "change_status":
 		// The builder sends the slug ("resolved"); older workflows stored the
@@ -211,7 +218,7 @@ func (r *WorkflowRunner) runAction(wf models.Workflow, t *models.Ticket, td Tick
 		// custom status; a built-in clears it. An unknown value is an error
 		// rather than a silent reopen. The row is written directly, so the
 		// change does not run workflows again.
-		status, custom, err := resolveStatusDirect(context.Background(), r.DB, r.query, strings.TrimSpace(a.Value))
+		status, custom, err := resolveStatusDirect(ctx, r.DB, r.query, strings.TrimSpace(a.Value))
 		if err != nil {
 			return err
 		}
@@ -231,7 +238,7 @@ func (r *WorkflowRunner) runAction(wf models.Workflow, t *models.Ticket, td Tick
 		)
 		return err
 	case "assign_agent":
-		if r.Access != nil && !r.Access.CanViewUser(context.Background(), models.UserID(a.Value), t.ID, true) {
+		if r.Access != nil && !r.Access.CanViewUser(ctx, models.UserID(a.Value), t.ID, true) {
 			return fmt.Errorf("agent cannot access ticket")
 		}
 		v := strings.TrimSpace(a.Value)
@@ -256,9 +263,9 @@ func (r *WorkflowRunner) runAction(wf models.Workflow, t *models.Ticket, td Tick
 		)
 		return err
 	case "add_tag":
-		return r.tagAction(t.ID, a.Value, true)
+		return r.tagAction(ctx, t.ID, a.Value, true)
 	case "remove_tag":
-		return r.tagAction(t.ID, a.Value, false)
+		return r.tagAction(ctx, t.ID, a.Value, false)
 	case "add_note", "add_internal_note":
 		_, err := r.DB.Exec(
 			r.query(`INSERT INTO escalated_replies (ticket_id, body, is_internal, is_system, created_at, updated_at)
@@ -300,7 +307,7 @@ func (r *WorkflowRunner) runAction(wf models.Workflow, t *models.Ticket, td Tick
 
 // tagAction attaches (add=true) or detaches (add=false) a tag by name. Unknown
 // tag names are a no-op, mirroring the AutomationRunner.
-func (r *WorkflowRunner) tagAction(ticketID int64, name string, add bool) error {
+func (r *WorkflowRunner) tagAction(ctx context.Context, ticketID int64, name string, add bool) error {
 	var tagID int64
 	err := r.DB.QueryRow(r.query(`SELECT id FROM escalated_tags WHERE name = ?`), name).Scan(&tagID)
 	if err == sql.ErrNoRows {
@@ -311,9 +318,9 @@ func (r *WorkflowRunner) tagAction(ticketID int64, name string, add bool) error 
 	}
 	if r.Tickets != nil {
 		if add {
-			return r.Tickets.AddTag(context.Background(), ticketID, tagID, nil)
+			return r.Tickets.AddTag(ctx, ticketID, tagID, nil)
 		}
-		return r.Tickets.RemoveTag(context.Background(), ticketID, tagID, nil)
+		return r.Tickets.RemoveTag(ctx, ticketID, tagID, nil)
 	}
 	if add {
 		_, err = r.DB.Exec(
