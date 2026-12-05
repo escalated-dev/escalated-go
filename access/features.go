@@ -79,6 +79,25 @@ type Config struct {
 
 	// SSOOptions are the install-level rules around SSO.
 	SSOOptions SSOOptions
+
+	// Getenv reads the environment variable a nil or empty field falls back
+	// to (EnvRolesPermissions, EnvTwoFactor, EnvTwoFactorRequired, EnvSSO
+	// and the ESCALATED_SSO_* variables). Nil is os.Getenv. A host framework
+	// that keeps its .env values out of the process environment passes its
+	// own lookup. escalated.New sets it to escalated.Config.Getenv when nil.
+	Getenv func(key string) string
+}
+
+// getenv is Getenv, else os.Getenv.
+func (c Config) getenv() func(string) string {
+	return lookup(c.Getenv)
+}
+
+func lookup(getenv func(string) string) func(string) string {
+	if getenv != nil {
+		return getenv
+	}
+	return os.Getenv
 }
 
 // SSOOptions configure single sign-on. A nil or empty field reads its
@@ -126,9 +145,16 @@ type SSOOptions struct {
 
 // Resolved fills SSOOptions from the environment where unset.
 func (o SSOOptions) Resolved() SSOOptions {
-	str := func(v *string, env string) {
+	return o.ResolvedWith(nil)
+}
+
+// ResolvedWith is Resolved reading the environment through getenv (nil is
+// os.Getenv).
+func (o SSOOptions) ResolvedWith(getenv func(key string) string) SSOOptions {
+	env := lookup(getenv)
+	str := func(v *string, name string) {
 		if *v == "" {
-			*v = strings.TrimSpace(os.Getenv(env))
+			*v = strings.TrimSpace(env(name))
 		}
 	}
 	str(&o.BaseURL, "ESCALATED_SSO_BASE_URL")
@@ -143,13 +169,13 @@ func (o SSOOptions) Resolved() SSOOptions {
 		v   **bool
 		env string
 	}{{&o.AllowIdPInitiated, "ESCALATED_SSO_ALLOW_IDP_INITIATED"}, {&o.CreateUsers, "ESCALATED_SSO_CREATE_USERS"}, {&o.SyncRoles, "ESCALATED_SSO_SYNC_ROLES"}} {
-		v := flag(*b.v, b.env)
+		v := flag(*b.v, env(b.env))
 		*b.v = &v
 	}
 	skew := 120
 	if o.ClockSkewSeconds != nil {
 		skew = *o.ClockSkewSeconds
-	} else if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("ESCALATED_SSO_CLOCK_SKEW"))); err == nil {
+	} else if n, err := strconv.Atoi(strings.TrimSpace(env("ESCALATED_SSO_CLOCK_SKEW"))); err == nil {
 		skew = n
 	}
 	skew = max(0, min(300, skew))
@@ -173,12 +199,13 @@ type Features struct {
 }
 
 // Resolve reads the switches: each Config field, else its environment
-// variable.
+// variable (through Getenv).
 func (c Config) Resolve() Features {
+	env := c.getenv()
 	return Features{
-		RolesPermissions: flag(c.RolesPermissions, EnvRolesPermissions),
-		TwoFactor:        flag(c.TwoFactor, EnvTwoFactor),
-		SSO:              flag(c.SSO, EnvSSO),
+		RolesPermissions: flag(c.RolesPermissions, env(EnvRolesPermissions)),
+		TwoFactor:        flag(c.TwoFactor, env(EnvTwoFactor)),
+		SSO:              flag(c.SSO, env(EnvSSO)),
 	}
 }
 
@@ -191,11 +218,12 @@ func (f Features) Shared() map[string]any {
 	}
 }
 
-func flag(v *bool, env string) bool {
+// flag is v, else the environment value raw read as a switch.
+func flag(v *bool, raw string) bool {
 	if v != nil {
 		return *v
 	}
-	raw := strings.ToLower(strings.TrimSpace(os.Getenv(env)))
+	raw = strings.ToLower(strings.TrimSpace(raw))
 	switch raw {
 	case "on", "yes":
 		return true
@@ -221,5 +249,5 @@ func RequireFeature(enabled bool) func(http.Handler) http.Handler {
 
 // TwoFactorRequiredDefault is TwoFactorRequired, else EnvTwoFactorRequired.
 func (c Config) TwoFactorRequiredDefault() bool {
-	return flag(c.TwoFactorRequired, EnvTwoFactorRequired)
+	return flag(c.TwoFactorRequired, c.getenv()(EnvTwoFactorRequired))
 }

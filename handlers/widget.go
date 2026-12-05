@@ -51,9 +51,14 @@ type WidgetConfig struct {
 	RateLimitPerMin int `json:"-"`
 }
 
+// EnvWidgetAllowedOrigins is the environment variable AllowedOrigins starts
+// from.
+const EnvWidgetAllowedOrigins = "ESCALATED_WIDGET_ALLOWED_ORIGINS"
+
 // DefaultWidgetConfig returns a widget config with sensible defaults.
 // AllowedOrigins starts from the ESCALATED_WIDGET_ALLOWED_ORIGINS environment
-// variable (empty when unset).
+// variable (empty when unset). escalated.New fills an empty AllowedOrigins
+// from Config.Getenv when the host set one.
 func DefaultWidgetConfig() WidgetConfig {
 	return WidgetConfig{
 		Enabled:        false,
@@ -61,7 +66,7 @@ func DefaultWidgetConfig() WidgetConfig {
 		Subtitle:       "How can we help you?",
 		PrimaryColor:   "#4F46E5",
 		Position:       "bottom-right",
-		AllowedOrigins: os.Getenv("ESCALATED_WIDGET_ALLOWED_ORIGINS"),
+		AllowedOrigins: os.Getenv(EnvWidgetAllowedOrigins),
 	}
 }
 

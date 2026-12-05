@@ -365,6 +365,33 @@ type Config struct {
 	// notifications, customer presence and the notification broadcaster. See
 	// docs/agent-panel.md.
 	AgentPanel AgentPanelConfig
+
+	// UserKeyType is the kind of key the host's users have, which sets the
+	// column type of every host user id when Migrate creates the tables:
+	// "uuid", "string" or "varchar" make them VARCHAR(255); "int", "bigint"
+	// or empty leave them BIGINT. Empty reads ESCALATED_USER_KEY_TYPE
+	// (through Getenv). See Migrate and docs/configuration.md.
+	UserKeyType string
+
+	// Getenv reads the environment variables that settings left unset fall
+	// back to: ESCALATED_GUEST_ROUTES (GuestRoutes), ESCALATED_USER_KEY_TYPE
+	// (UserKeyType), ESCALATED_EMBED* (UI.Embed),
+	// ESCALATED_WIDGET_ALLOWED_ORIGINS (Widget.AllowedOrigins, when empty)
+	// and, unless Access.Getenv is set, the access switches
+	// (ESCALATED_ROLES_PERMISSIONS, ESCALATED_TWO_FACTOR*, ESCALATED_SSO*).
+	// Nil is os.Getenv, so the process environment decides, as before. A
+	// host framework that loads .env into its own configuration rather than
+	// the process environment passes its own lookup here; a field set in
+	// Config always wins over the environment.
+	Getenv func(key string) string
+}
+
+// getenv is Getenv, else os.Getenv.
+func (c Config) getenv(key string) string {
+	if c.Getenv != nil {
+		return c.Getenv(key)
+	}
+	return os.Getenv(key)
 }
 
 // DefaultConfig returns a Config with sensible defaults.
@@ -401,12 +428,12 @@ func DefaultConfig() Config {
 const EnvGuestRoutes = "ESCALATED_GUEST_ROUTES"
 
 // GuestRoutesEnabled reports whether the guest routes are mounted:
-// GuestRoutes, else ESCALATED_GUEST_ROUTES, else true.
+// GuestRoutes, else ESCALATED_GUEST_ROUTES (through Getenv), else true.
 func (c Config) GuestRoutesEnabled() bool {
 	if c.GuestRoutes != nil {
 		return *c.GuestRoutes
 	}
-	raw := strings.ToLower(strings.TrimSpace(os.Getenv(EnvGuestRoutes)))
+	raw := strings.ToLower(strings.TrimSpace(c.getenv(EnvGuestRoutes)))
 	switch raw {
 	case "off", "no":
 		return false

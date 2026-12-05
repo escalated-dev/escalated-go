@@ -446,7 +446,15 @@ func applyDefaults(cfg *Config) {
 	if cfg.APITokenOwner == nil {
 		cfg.APITokenOwner = handlers.APITokenOwnerFromDirectory(cfg.UserDirectory)
 	}
-	cfg.UI.Embed = resolveEmbed(cfg.UI.Embed)
+	cfg.UI.Embed = resolveEmbed(cfg.UI.Embed, cfg.getenv)
+	if cfg.Getenv != nil {
+		if cfg.Widget.AllowedOrigins == "" {
+			cfg.Widget.AllowedOrigins = cfg.Getenv(handlers.EnvWidgetAllowedOrigins)
+		}
+		if cfg.Access.Getenv == nil {
+			cfg.Access.Getenv = cfg.Getenv
+		}
+	}
 	tokenAwareChecks(cfg)
 }
 
@@ -849,7 +857,7 @@ func (e *Escalated) SSOOptions() access.SSOOptions {
 	if o.BaseURL == "" {
 		o.BaseURL = e.Config.Notifications.BaseURL
 	}
-	return o.Resolved()
+	return o.ResolvedWith(e.Config.Access.Getenv)
 }
 
 // SSO returns single sign-on over the settings store: the provider chosen

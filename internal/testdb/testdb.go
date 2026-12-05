@@ -200,3 +200,43 @@ func Dialect(t *testing.T) string {
 
 	return Driver(t)
 }
+
+// IsTextColumn reports whether table.column holds text (VARCHAR or TEXT)
+// rather than an integer, on the driver in use: the shape a host user id
+// column takes for UUID or string user keys.
+func IsTextColumn(t *testing.T, db *sql.DB, table, column string) bool {
+	t.Helper()
+
+	var dataType string
+	if Driver(t) == "sqlite" {
+		rows, err := db.Query(`SELECT name, type FROM pragma_table_info(?)`, table)
+		if err != nil {
+			t.Fatalf("columns of %s: %v", table, err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name, typ string
+			if err := rows.Scan(&name, &typ); err != nil {
+				t.Fatal(err)
+			}
+			if name == column {
+				dataType = typ
+			}
+		}
+	} else {
+		err := db.QueryRow(
+			`SELECT data_type FROM information_schema.columns
+			 WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2`,
+			table, column,
+		).Scan(&dataType)
+		if err != nil {
+			t.Fatalf("%s.%s: %v", table, column, err)
+		}
+	}
+	if dataType == "" {
+		t.Fatalf("%s has no column %s", table, column)
+	}
+	dataType = strings.ToLower(dataType)
+
+	return strings.Contains(dataType, "char") || strings.Contains(dataType, "text")
+}
