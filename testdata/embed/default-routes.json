@@ -6746,7 +6746,7 @@
       {
         "method": "GET",
         "path": "/support/agent/",
-        "pattern": "GET /support/agent/"
+        "pattern": "GET /support/agent/{$}"
       },
       {
         "method": "GET",
@@ -16364,7 +16364,7 @@
       {
         "method": "GET",
         "path": "/support/agent/",
-        "pattern": "GET /support/agent/"
+        "pattern": "GET /support/agent/{$}"
       },
       {
         "method": "GET",
@@ -25523,7 +25523,7 @@
       {
         "method": "GET",
         "path": "/support/agent/",
-        "pattern": "GET /support/agent/"
+        "pattern": "GET /support/agent/{$}"
       },
       {
         "method": "GET",

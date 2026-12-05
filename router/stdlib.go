@@ -295,7 +295,15 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 
 		// Agent routes (wrapped with agent middleware)
 		agentMW := middleware.RequireAgent(cfg.AgentCheck)
-		mux.Handle("GET "+prefix+"/agent/", agentMW(http.HandlerFunc(agentH.Dashboard)))
+		// The dashboard answers at {prefix}/agent, the path its route name
+		// (escalated.agent.dashboard) gives, and at {prefix}/agent/. Both are
+		// exact patterns: a subtree pattern would answer /agent with a
+		// redirect to /agent/ (a loop behind a host router that trims
+		// trailing slashes) and serve the dashboard for any unknown GET under
+		// /agent/.
+		agentDashboard := agentMW(http.HandlerFunc(agentH.Dashboard))
+		mux.Handle("GET "+prefix+"/agent", agentDashboard)
+		mux.Handle("GET "+prefix+"/agent/{$}", agentDashboard)
 		mux.Handle("GET "+prefix+"/agent/tickets", agentMW(http.HandlerFunc(agentH.ListTickets)))
 		mux.Handle("GET "+prefix+"/agent/tickets/{id}", agentMW(http.HandlerFunc(agentH.ShowTicket)))
 		mux.Handle("POST "+prefix+"/agent/tickets/{id}/replies", agentMW(http.HandlerFunc(agentH.Reply)))
