@@ -79,12 +79,12 @@ func TestStartSchedulerRunsTheRecurringJobs(t *testing.T) {
 
 func TestSchedulingAutoStartIsOptIn(t *testing.T) {
 	off := newSchedulerTestInstance(t)
-	if off.stopScheduler != nil {
+	if off.running() != 0 {
 		t.Fatal("the scheduler started without Config.Scheduling.AutoStart")
 	}
 
 	on := newSchedulerTestInstance(t, func(c *Config) { c.Scheduling.AutoStart = true })
-	if on.stopScheduler == nil {
+	if on.running() != 1 {
 		t.Fatal("Config.Scheduling.AutoStart did not start the scheduler")
 	}
 	// Every job runs once straight away, so the heartbeat appears.
@@ -100,7 +100,7 @@ func TestSchedulingAutoStartIsOptIn(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	on.Close()
-	if on.stopScheduler != nil {
+	if on.running() != 0 {
 		t.Fatal("Close left the scheduler running")
 	}
 }
