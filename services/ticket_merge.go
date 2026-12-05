@@ -114,7 +114,7 @@ func (m *TicketMergeService) Merge(ctx context.Context, sourceID int64, targetRe
 		ts.logActivity(ctx, target.id, models.ActionTicketMerged, mergedBy, map[string]any{"merged_from": source.reference, "merged_from_id": source.id})
 		for _, id := range []int64{source.id, target.id} {
 			if t, err := ts.store.GetTicket(ctx, id); err == nil && t != nil {
-				ts.emitUpdated(t)
+				ts.emitUpdated(ctx, t)
 			}
 		}
 	}

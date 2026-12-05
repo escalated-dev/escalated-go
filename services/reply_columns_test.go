@@ -1,6 +1,7 @@
 package services
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestAutomationAddNoteWritesAnInternalSystemNote(t *testing.T) {
 	ticket := insertRunnerTicket(t, db, 0, 1)
 	runner := NewAutomationRunner(db, nil)
 
-	err := runner.runAction(models.Automation{ID: 7}, *ticket, models.AutomationAction{Type: "add_note", Value: "No reply in 48 hours"})
+	err := runner.runAction(context.Background(), models.Automation{ID: 7}, *ticket, models.AutomationAction{Type: "add_note", Value: "No reply in 48 hours"})
 	if err != nil {
 		t.Fatalf("add_note: %v", err)
 	}

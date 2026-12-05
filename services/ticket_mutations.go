@@ -46,8 +46,8 @@ func (ts *TicketService) ChangePriority(ctx context.Context, ticketID int64, pri
 	payload := ticketWebhookPayload(t)
 	payload["old_priority"] = models.PriorityName[old]
 	payload["new_priority"] = models.PriorityName[priority]
-	ts.emit("ticket.priority_changed", payload, t)
-	ts.emitUpdated(t)
+	ts.emit(ctx, "ticket.priority_changed", payload, t)
+	ts.emitUpdated(ctx, t)
 	return nil
 }
 
@@ -88,8 +88,8 @@ func (ts *TicketService) ChangeDepartment(ctx context.Context, ticketID int64, d
 	payload := ticketWebhookPayload(t)
 	payload["old_department_id"] = old
 	payload["new_department_id"] = departmentID
-	ts.emit("ticket.department_changed", payload, t)
-	ts.emitUpdated(t)
+	ts.emit(ctx, "ticket.department_changed", payload, t)
+	ts.emitUpdated(ctx, t)
 	return nil
 }
 
@@ -115,8 +115,8 @@ func (ts *TicketService) Unassign(ctx context.Context, ticketID int64, causerID 
 
 	payload := ticketWebhookPayload(t)
 	payload["previous_agent_id"] = string(previous)
-	ts.emit("ticket.unassigned", payload, t)
-	ts.emitUpdated(t)
+	ts.emit(ctx, "ticket.unassigned", payload, t)
+	ts.emitUpdated(ctx, t)
 	return nil
 }
 
@@ -175,7 +175,7 @@ func (ts *TicketService) changeTag(ctx context.Context, ticketID, tagID int64, c
 	ts.logActivity(ctx, ticketID, action, causerID, map[string]any{"tag_id": tagID})
 	payload := ticketWebhookPayload(t)
 	payload["tag"] = map[string]any{"id": tag.ID, "name": tag.Name, "slug": tag.Slug}
-	ts.emit(event, payload, t)
+	ts.emit(ctx, event, payload, t)
 	return nil
 }
 
@@ -203,7 +203,7 @@ func (ts *TicketService) UpdateDetails(ctx context.Context, ticketID int64, subj
 		return nil, err
 	}
 	ts.logActivity(ctx, ticketID, models.ActionTicketUpdated, causerID, nil)
-	ts.emitUpdated(t)
+	ts.emitUpdated(ctx, t)
 	return t, nil
 }
 
@@ -237,14 +237,14 @@ func (ts *TicketService) logActivity(ctx context.Context, ticketID int64, action
 	})
 }
 
-// emit fires an event to every sink: webhooks, event-driven workflows and
-// plugins.
-func (ts *TicketService) emit(event string, payload map[string]any, t *models.Ticket) {
+// emit fires an event to every sink: webhooks, event-driven workflows,
+// plugins and the agent panel. ctx is the context of the change.
+func (ts *TicketService) emit(ctx context.Context, event string, payload map[string]any, t *models.Ticket) {
 	ts.dispatchWebhook(event, payload)
-	ts.runWorkflows(event, t)
+	ts.runWorkflows(ctx, event, t)
 	ts.pluginEvent(event, t, payload)
 	if ts.Panel != nil {
-		ts.Panel.TicketEvent(context.Background(), event, t, payload, nil)
+		ts.Panel.TicketEvent(ctx, event, t, payload, nil)
 	}
 }
 
@@ -260,13 +260,13 @@ func (ts *TicketService) UpdateMetadata(ctx context.Context, ticketID int64, met
 		return nil, err
 	}
 	ts.logActivity(ctx, ticketID, models.ActionTicketUpdated, causerID, nil)
-	ts.emitUpdated(t)
+	ts.emitUpdated(ctx, t)
 	return t, nil
 }
 
 // emitUpdated fires ticket.updated, which Laravel raises on every ticket save.
-func (ts *TicketService) emitUpdated(t *models.Ticket) {
-	ts.emit("ticket.updated", ticketWebhookPayload(t), t)
+func (ts *TicketService) emitUpdated(ctx context.Context, t *models.Ticket) {
+	ts.emit(ctx, "ticket.updated", ticketWebhookPayload(t), t)
 }
 
 // StatusFromValue reads a status given as a number or as its slug

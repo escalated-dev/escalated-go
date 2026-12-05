@@ -83,7 +83,7 @@ func (as *AssignmentService) Reassign(ctx context.Context, ticketID int64, newAg
 		CauserID:   causerID,
 	})
 	if as.Tickets != nil {
-		as.Tickets.announceAssigned(t, agentID, causerID)
+		as.Tickets.announceAssigned(ctx, t, agentID, causerID)
 	}
 	return nil
 }

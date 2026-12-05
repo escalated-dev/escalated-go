@@ -413,24 +413,24 @@ func TestWorkflowChangeStatusTakesACustomSlug(t *testing.T) {
 	tk := f.ticket(t)
 	runner := NewWorkflowRunner(f.db, discardLogger())
 
-	if err := runner.runAction(models.Workflow{}, tk, TicketData{}, WorkflowAction{Type: "change_status", Value: "waiting_on_vendor"}); err != nil {
+	if err := runner.runAction(context.Background(), models.Workflow{}, tk, TicketData{}, WorkflowAction{Type: "change_status", Value: "waiting_on_vendor"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.reload(t, tk.ID); got.Status != models.StatusWaitingOnCustomer || got.TicketStatusID == nil || *got.TicketStatusID != vendor.ID {
 		t.Fatalf("workflow custom status: %s %v", got.StatusString(), got.TicketStatusID)
 	}
-	if err := runner.runAction(models.Workflow{}, tk, TicketData{}, WorkflowAction{Type: "change_status", Value: "closed"}); err != nil {
+	if err := runner.runAction(context.Background(), models.Workflow{}, tk, TicketData{}, WorkflowAction{Type: "change_status", Value: "closed"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.reload(t, tk.ID); got.Status != models.StatusClosed || got.TicketStatusID != nil {
 		t.Fatalf("workflow built-in status: %s %v", got.StatusString(), got.TicketStatusID)
 	}
-	if err := runner.runAction(models.Workflow{}, tk, TicketData{}, WorkflowAction{Type: "change_status", Value: "nope"}); !errors.Is(err, ErrInvalidStatus) {
+	if err := runner.runAction(context.Background(), models.Workflow{}, tk, TicketData{}, WorkflowAction{Type: "change_status", Value: "nope"}); !errors.Is(err, ErrInvalidStatus) {
 		t.Errorf("unknown slug: %v", err)
 	}
 
 	autos := NewAutomationRunner(f.db, discardLogger())
-	if err := autos.runAction(models.Automation{}, *tk, models.AutomationAction{Type: "change_status", Value: "waiting_on_vendor"}); err != nil {
+	if err := autos.runAction(context.Background(), models.Automation{}, *tk, models.AutomationAction{Type: "change_status", Value: "waiting_on_vendor"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.reload(t, tk.ID); got.Status != models.StatusWaitingOnCustomer || got.TicketStatusID == nil {

@@ -92,13 +92,13 @@ func TestDirectStatusActionsReopeningClearTheResolutionTimestamps(t *testing.T) 
 			return NewMacroService(run.db, nil).runActionContext(ctx, models.MacroAction{Type: "change_status", Value: "open"}, run.ticket.ID, "")
 		},
 		"automation": func(run directRun) error {
-			return NewAutomationRunner(run.db, nil).runAction(models.Automation{}, *run.ticket, models.AutomationAction{Type: "change_status", Value: "open"})
+			return NewAutomationRunner(run.db, nil).runAction(context.Background(), models.Automation{}, *run.ticket, models.AutomationAction{Type: "change_status", Value: "open"})
 		},
 		"workflow": func(run directRun) error {
-			return NewWorkflowRunner(run.db, discardLogger()).runAction(models.Workflow{}, run.ticket, TicketData{}, WorkflowAction{Type: "change_status", Value: "open"})
+			return NewWorkflowRunner(run.db, discardLogger()).runAction(context.Background(), models.Workflow{}, run.ticket, TicketData{}, WorkflowAction{Type: "change_status", Value: "open"})
 		},
 		"escalation": func(run directRun) error {
-			return NewEscalationService(run.db, nil).runAction(models.EscalationAction{Type: "escalate"}, run.ticket.ID)
+			return NewEscalationService(run.db, nil).runAction(context.Background(), models.EscalationAction{Type: "escalate"}, run.ticket.ID)
 		},
 	}
 	for name, run := range cases {

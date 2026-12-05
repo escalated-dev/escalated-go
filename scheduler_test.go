@@ -2,10 +2,13 @@ package escalated
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/internal/testdb"
+	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 )
 
@@ -102,5 +105,61 @@ func TestSchedulingAutoStartIsOptIn(t *testing.T) {
 	on.Close()
 	if on.running() != 0 {
 		t.Fatal("Close left the scheduler running")
+	}
+}
+
+type schedulerCtxKey struct{}
+
+type schedulerCtxMailer struct {
+	mu     sync.Mutex
+	values []any
+}
+
+func (m *schedulerCtxMailer) SendMail(ctx context.Context, _ services.Mail) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.values = append(m.values, ctx.Value(schedulerCtxKey{}))
+	return nil
+}
+
+// A scheduled job's notifications run under the context the host's
+// scheduler passed: RunEscalations' escalate action emails the assignee with
+// it.
+func TestRunEscalationsSendsUnderTheSchedulersContext(t *testing.T) {
+	mailer := &schedulerCtxMailer{}
+	esc := newSchedulerTestInstance(t, func(c *Config) {
+		c.Mailer = mailer
+		c.Notifications.Sync = true
+		c.UserEmail = func(context.Context, models.UserID) (string, error) { return "agent@example.com", nil }
+	})
+	ctx := context.WithValue(context.Background(), schedulerCtxKey{}, "scheduler")
+	agent := models.UserID("2")
+	tk, err := esc.NewTicketService().Create(context.Background(), services.CreateTicketInput{Subject: "Down", Description: "All of it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := esc.NewTicketService().Assign(context.Background(), tk.ID, agent, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sqldialect.ExecInsert(esc.Config.DB, `INSERT INTO escalated_escalation_rules (name, conditions, actions, is_active) VALUES (?, ?, ?, TRUE)`,
+		"escalate everything", `[]`, `[{"type":"escalate"}]`); err != nil {
+		t.Fatal(err)
+	}
+	mailer.mu.Lock()
+	mailer.values = nil
+	mailer.mu.Unlock()
+
+	if _, err := esc.RunEscalations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	mailer.mu.Lock()
+	defer mailer.mu.Unlock()
+	if len(mailer.values) == 0 {
+		t.Fatal("the escalation sent no email")
+	}
+	for _, v := range mailer.values {
+		if v != "scheduler" {
+			t.Fatalf("an escalation email went out without the scheduler's context: %v", mailer.values)
+		}
 	}
 }

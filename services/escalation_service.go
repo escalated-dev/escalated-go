@@ -47,11 +47,17 @@ func NewEscalationService(db *sql.DB, logger *log.Logger, access ...*ticketacces
 	return &EscalationService{DB: db, Logger: logger, Access: policy}
 }
 
-// EvaluateRules evaluates all active escalation rules and applies their
-// actions to matching open tickets. Returns the count of (rule × ticket)
-// applications. Per-rule failures are logged and swallowed so one bad rule
-// does not abort the rest.
+// EvaluateRules is EvaluateRulesContext with context.Background().
 func (s *EscalationService) EvaluateRules() (int, error) {
+	return s.EvaluateRulesContext(context.Background())
+}
+
+// EvaluateRulesContext evaluates all active escalation rules and applies
+// their actions to matching open tickets. Returns the count of (rule ×
+// ticket) applications. Per-rule failures are logged and swallowed so one
+// bad rule does not abort the rest. The actions (and the notifications they
+// send through Tickets) run under ctx.
+func (s *EscalationService) EvaluateRulesContext(ctx context.Context) (int, error) {
 	rows, err := s.DB.Query(
 		s.query(`SELECT id, name, conditions, actions
 		   FROM escalated_escalation_rules
@@ -77,7 +83,7 @@ func (s *EscalationService) EvaluateRules() (int, error) {
 
 	affected := 0
 	for _, rule := range rules {
-		n, err := s.evaluateOne(rule)
+		n, err := s.evaluateOne(ctx, rule)
 		if err != nil {
 			s.Logger.Printf("escalation rule #%d (%s) failed: %v", rule.ID, rule.Name, err)
 			continue
@@ -88,14 +94,14 @@ func (s *EscalationService) EvaluateRules() (int, error) {
 	return affected, nil
 }
 
-func (s *EscalationService) evaluateOne(rule models.EscalationRule) (int, error) {
+func (s *EscalationService) evaluateOne(ctx context.Context, rule models.EscalationRule) (int, error) {
 	ids, err := s.findMatchingTicketIDs(rule)
 	if err != nil {
 		return 0, err
 	}
 
 	for _, id := range ids {
-		s.executeActions(rule, id)
+		s.executeActions(ctx, rule, id)
 	}
 
 	return len(ids), nil
@@ -181,7 +187,7 @@ func escalationClauses(conds []models.EscalationCondition) ([]string, []interfac
 	return clauses, args
 }
 
-func (s *EscalationService) executeActions(rule models.EscalationRule, ticketID int64) {
+func (s *EscalationService) executeActions(ctx context.Context, rule models.EscalationRule, ticketID int64) {
 	var actions []models.EscalationAction
 	if len(rule.Actions) > 0 {
 		if err := json.Unmarshal(rule.Actions, &actions); err != nil {
@@ -191,16 +197,15 @@ func (s *EscalationService) executeActions(rule models.EscalationRule, ticketID 
 	}
 
 	for _, action := range actions {
-		if err := s.runAction(action, ticketID); err != nil {
+		if err := s.runAction(ctx, action, ticketID); err != nil {
 			s.Logger.Printf("escalation rule #%d action %s on ticket #%d failed: %v",
 				rule.ID, action.Type, ticketID, err)
 		}
 	}
 }
 
-func (s *EscalationService) runAction(action models.EscalationAction, ticketID int64) error {
+func (s *EscalationService) runAction(ctx context.Context, action models.EscalationAction, ticketID int64) error {
 	if s.Tickets != nil {
-		ctx := context.Background()
 		switch action.Type {
 		case "escalate":
 			return s.Tickets.ChangeStatus(ctx, ticketID, models.StatusEscalated, nil)
@@ -230,7 +235,7 @@ func (s *EscalationService) runAction(action models.EscalationAction, ticketID i
 		)
 		return err
 	case "assign_to":
-		if s.Access != nil && !s.Access.CanViewUser(context.Background(), models.UserID(toString(action.Value)), ticketID, true) {
+		if s.Access != nil && !s.Access.CanViewUser(ctx, models.UserID(toString(action.Value)), ticketID, true) {
 			return fmt.Errorf("agent cannot access ticket")
 		}
 		_, err := s.DB.Exec(

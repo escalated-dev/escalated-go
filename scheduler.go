@@ -24,19 +24,19 @@ const schedulerWarnEvery = 15 * time.Minute
 // RunEscalations evaluates the active escalation rules against open tickets
 // (Laravel's escalated:evaluate-escalations). Call it every five minutes, or
 // use StartScheduler.
-func (e *Escalated) RunEscalations(_ context.Context) (int, error) {
+func (e *Escalated) RunEscalations(ctx context.Context) (int, error) {
 	svc := services.NewEscalationService(e.Config.DB, nil, e.Access)
 	svc.Tickets = e.NewTicketService()
-	return svc.EvaluateRules()
+	return svc.EvaluateRulesContext(ctx)
 }
 
 // RunAutomations runs the active time-based automations (Laravel's
 // escalated:run-automations). Call it every five minutes, or use
 // StartScheduler.
-func (e *Escalated) RunAutomations(_ context.Context) (int, error) {
+func (e *Escalated) RunAutomations(ctx context.Context) (int, error) {
 	runner := services.NewAutomationRunner(e.Config.DB, nil, e.Access)
 	runner.Tickets = e.NewTicketService()
-	return runner.Run()
+	return runner.RunContext(ctx)
 }
 
 // WakeSnoozedTickets reopens snoozed tickets whose snooze has run out

@@ -499,5 +499,5 @@ func (cs *ChatSessionService) announce(ctx context.Context, event string, sessio
 	for k, v := range extra {
 		chat[k] = v
 	}
-	cs.Tickets.emit(event, map[string]any{"chat": chat}, t)
+	cs.Tickets.emit(ctx, event, map[string]any{"chat": chat}, t)
 }

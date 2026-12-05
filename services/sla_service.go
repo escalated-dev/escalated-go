@@ -109,9 +109,9 @@ func (ss *SLAService) CheckBreaches(ctx context.Context) (int, error) {
 		if ss.Tickets != nil {
 			payload := ticketWebhookPayload(t)
 			payload["type"] = breachType
-			ss.Tickets.emit("sla.breached", payload, t)
+			ss.Tickets.emit(ctx, "sla.breached", payload, t)
 			if ss.Tickets.Notifications != nil {
-				ss.Tickets.Notifications.SLABreached(t, breachType)
+				ss.Tickets.Notifications.SLABreachedContext(ctx, t, breachType)
 			}
 		}
 		breached++
@@ -157,7 +157,7 @@ func (ss *SLAService) CheckWarnings(ctx context.Context, warningMinutes int) (in
 				payload := ticketWebhookPayload(t)
 				payload["type"] = c.kind
 				payload["minutes_remaining"] = int(c.due.Sub(now).Minutes())
-				ss.Tickets.emit("sla.warning", payload, t)
+				ss.Tickets.emit(ctx, "sla.warning", payload, t)
 			}
 			warned++
 		}
