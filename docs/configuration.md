@@ -25,6 +25,8 @@
 | `EnableWidget` | `bool` | `false` | Mount the support widget's public routes under `{RoutePrefix}/widget`. See [embedding the widget](embedding-the-widget.md) |
 | `CustomerMiddleware` | `[]func(http.Handler) http.Handler` | empty | Extra middleware on the customer routes (`/tickets/...`) and knowledge base pages (`/kb/...`), after the package's own. See [Staff-only installs](#staff-only-installs) |
 | `Scheduling.AutoStart` | `bool` | `false` | Start `esc.StartScheduler` in `New` (stopped by `Close`). See [Recurring jobs](#recurring-jobs) |
+| `UserKeyType` | `string` | `""` (`ESCALATED_USER_KEY_TYPE`, else `BIGINT`) | Column type of the host user ids `escalated.Migrate` creates: `uuid` or `string` for string keys. See [Host user key type](#host-user-key-type-uuid--string-users) |
+| `Getenv` | `func(string) string` | nil (`os.Getenv`) | Where unset settings read their `ESCALATED_*` environment variables. See [Settings from your own configuration](#settings-from-your-own-configuration) |
 
 ### Staff-only installs
 
@@ -60,12 +62,49 @@ See [Required: schedule the recurring jobs](../README.md#required-schedule-the-r
 and escalation rules and automations every five minutes (each once straight
 away), on one instance; `Scheduling.AutoStart` has `New` start it. A host with
 its own scheduler calls `esc.CheckSLA`, `esc.WakeSnoozedTickets`,
-`esc.RunEscalations` and `esc.RunAutomations` instead. Every successful SLA
+`esc.RunEscalations` and `esc.RunAutomations` instead, plus
+`esc.DispatchNewsletters` every minute when newsletters are on (or
+`esc.StartNewsletterDispatcher`), `esc.RunPluginCron` every minute for SDK
+plugin cron and `esc.PurgeExpired` daily. Each job runs under the context you
+pass it: the notification emails it causes reach your `Mailer` and
+`UserEmail` with that context's values. Every successful SLA
 check stores a heartbeat (the `scheduler_heartbeat_at` setting); the admin
 Settings page, the Reports overview and the report dashboard carry it as the `scheduler` prop
 (`{healthy, last_run_at, message, commands}`), unhealthy when the heartbeat is
 missing or older than 15 minutes, and `esc.SchedulerStatus(ctx)` returns it for
 a health endpoint.
+
+### Shutdown
+
+Call `esc.Close()` when your process shuts down, after your HTTP server has
+stopped taking requests. It stops every runner started with a `Start*` method
+(and `Scheduling.AutoStart`), waiting for a run in progress to return, and the
+SDK plugin runtime, which is not started again afterwards. It is safe to call
+more than once and from several goroutines; a `Start*` method called after it
+starts nothing. It does not wait for work already handed to a goroutine
+(notification emails, webhook deliveries, workflow runs, an import started
+without `ImportDispatcher`), and it leaves `Config.DB` open: the connection is
+yours.
+
+### Settings from your own configuration
+
+A few settings fall back to environment variables when left unset:
+`GuestRoutes` (`ESCALATED_GUEST_ROUTES`), `UserKeyType`
+(`ESCALATED_USER_KEY_TYPE`), `UI.Embed` (`ESCALATED_EMBED`,
+`ESCALATED_EMBED_MODE`, `ESCALATED_EMBED_PREFIX`,
+`ESCALATED_EMBED_FRAME_ANCESTORS`), an empty `Widget.AllowedOrigins`
+(`ESCALATED_WIDGET_ALLOWED_ORIGINS`) and the access switches
+(`ESCALATED_ROLES_PERMISSIONS`, `ESCALATED_TWO_FACTOR`,
+`ESCALATED_TWO_FACTOR_REQUIRED`, `ESCALATED_SSO` and `ESCALATED_SSO_*`). They
+are read with `os.Getenv` unless you set `Getenv`. A framework that loads
+`.env` into its own configuration rather than the process environment passes
+its lookup:
+
+```go
+cfg.Getenv = func(key string) string { return appConfig.Env(key) }
+```
+
+A field you set in `Config` always wins over the environment.
 
 ### Setup check
 
@@ -193,8 +232,12 @@ Use `services.TicketSubjectService` for programmatic `AttachSubject`, `DetachSub
 Host user ids are stored as `models.UserID` (a string-backed type that accepts
 integers and UUID/strings, and JSON-encodes numeric ids as numbers for
 back-compat). The DB column type defaults to `BIGINT`. If your host app's user
-primary key is a **UUID or other string**, set `ESCALATED_USER_KEY_TYPE` before
-running migrations so the host-user columns are created as `VARCHAR(255)`:
+primary key is a **UUID or other string**, set `Config.UserKeyType` and run
+the migrations with `escalated.Migrate(cfg)` (or pass
+`migrations.Options{UserKeyType: "uuid"}` to `migrations.MigrateWith` /
+`migrations.MigrateSQLiteWith`), or set `ESCALATED_USER_KEY_TYPE` before
+running `migrations.Migrate`, so the host-user columns are created as
+`VARCHAR(255)`:
 
 ```bash
 # one of: int (default) | bigint | uuid | string

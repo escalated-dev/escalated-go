@@ -106,7 +106,8 @@ version 1, and answer 503 otherwise.
 When Node or the package is missing, or the runtime dies, the host carries on:
 SDK actions are dropped and logged, filters return their input, and SDK
 endpoints answer 503. It is started again on next use with exponential backoff,
-capped at five minutes. Call `esc.Close()` on shutdown to stop it.
+capped at five minutes. Call `esc.Close()` on shutdown to stop it; it is not
+started again after that.
 
 SDK plugins are listed with `source: "composer"` (the contract's name for a
 package-manager install): the screen refuses to delete them, because npm
