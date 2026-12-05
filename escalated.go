@@ -694,6 +694,8 @@ func newNotifier(cfg Config, access *ticketaccess.Access) *services.Notifier {
 		DB:            cfg.DB,
 		Access:        access,
 		Sync:          n.Sync,
+
+		OmitMessageIDHeader: n.OmitMessageIDHeader,
 	}
 }
 

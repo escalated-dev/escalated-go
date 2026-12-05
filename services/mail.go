@@ -16,6 +16,12 @@ type Mail struct {
 	HTML string
 	// Headers are extra headers to set (Message-ID, In-Reply-To, References).
 	Headers map[string]string
+	// MessageID is the Message-ID Escalated chose for the message, such as
+	// <ticket-12@support.example.com>, or "" when it chose none. It is also
+	// in Headers, unless NotificationConfig.OmitMessageIDHeader left it out
+	// for a mailer that sets its own: such a mailer can still pass it to an
+	// option of its own, or ignore it.
+	MessageID string
 }
 
 // MailSender delivers Escalated's outbound email: guest verification codes

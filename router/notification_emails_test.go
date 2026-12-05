@@ -143,8 +143,8 @@ func TestNotificationEmailsFollowLaravelRecipients(t *testing.T) {
 				if mails[0].From != "support@example.com" || !strings.Contains(mails[0].HTML, "Printer") {
 					t.Errorf("anchor mail = %+v", mails[0])
 				}
-				if mails[0].Headers["Message-ID"] != root {
-					t.Errorf("anchor Message-ID = %q, want %q", mails[0].Headers["Message-ID"], root)
+				if mails[0].Headers["Message-ID"] != root || mails[0].MessageID != root {
+					t.Errorf("anchor Message-ID = %q (MessageID %q), want %q", mails[0].Headers["Message-ID"], mails[0].MessageID, root)
 				}
 				if !strings.Contains(mails[0].Text, fmt.Sprintf("https://support.example.com/escalated/tickets/%d", id)) {
 					t.Errorf("customer link missing: %q", mails[0].Text)
@@ -262,5 +262,42 @@ func TestNotificationEmailsOffByDefault(t *testing.T) {
 	seen := 0
 	if got, _ := off.take(&seen); len(got) != 0 {
 		t.Errorf("sent with notifications disabled: %v", got)
+	}
+}
+
+// OmitMessageIDHeader leaves Message-ID out of the headers, for a mailer that
+// sets its own, while In-Reply-To and References keep threading and
+// Mail.MessageID still names the id Escalated would have used.
+func TestNotificationEmailsCanLeaveMessageIDToTheMailer(t *testing.T) {
+	f := newNotifyFixture(t, "chi", func(c *escalated.Config) { c.Notifications.OmitMessageIDHeader = true })
+	seen := 0
+	out := f.do(t, "7", http.MethodPost, "/tickets", map[string]any{"subject": "Printer", "description": "It is on fire"})
+	id := int64(out["ticket"].(map[string]any)["id"].(float64))
+	root := fmt.Sprintf("<ticket-%d@support.example.com>", id)
+	_, mails := f.take(&seen)
+	if len(mails) != 1 {
+		t.Fatalf("created: %d mails", len(mails))
+	}
+	if _, set := mails[0].Headers["Message-ID"]; set || mails[0].MessageID != root {
+		t.Fatalf("anchor headers %v, MessageID %q: want no Message-ID header and MessageID %q", mails[0].Headers, mails[0].MessageID, root)
+	}
+
+	f.do(t, "1", http.MethodPost, fmt.Sprintf("/agent/tickets/%d/assign", id), map[string]any{"agent_id": "2"})
+	out = f.do(t, "2", http.MethodPost, fmt.Sprintf("/agent/tickets/%d/replies", id), map[string]any{"body": "Unplug it"})
+	replyID := int64(out["reply"].(map[string]any)["id"].(float64))
+	_, mails = f.take(&seen)
+	if len(mails) < 2 {
+		t.Fatalf("assignment and reply: %d mails", len(mails))
+	}
+	for _, m := range mails {
+		if _, set := m.Headers["Message-ID"]; set {
+			t.Errorf("%q set Message-ID: %v", m.Subject, m.Headers)
+		}
+		if m.Headers["In-Reply-To"] != root || m.Headers["References"] != root {
+			t.Errorf("%q is not threaded: %v", m.Subject, m.Headers)
+		}
+		if strings.HasPrefix(m.Subject, "Re:") && m.MessageID != fmt.Sprintf("<ticket-%d-reply-%d@support.example.com>", id, replyID) {
+			t.Errorf("reply MessageID = %q", m.MessageID)
+		}
 	}
 }

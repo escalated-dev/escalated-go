@@ -52,6 +52,11 @@ type Notifier struct {
 	DB *sql.DB
 	// Access, when set, skips agents who cannot see the ticket.
 	Access *ticketaccess.Access
+	// OmitMessageIDHeader leaves the Message-ID header out of Mail.Headers
+	// (Mail.MessageID still carries it), for a mailer that sets its own
+	// Message-ID and refuses one in the headers. In-Reply-To and References
+	// are still set.
+	OmitMessageIDHeader bool
 	// Sync sends inline instead of in a goroutine (tests).
 	Sync   bool
 	Logger *log.Logger
@@ -337,16 +342,20 @@ func (n *Notifier) send(ctx context.Context, t *models.Ticket, targets []notifyT
 func (n *Notifier) message(t *models.Ticket, to, subject, body string, kind threadKind, replyID int64, agent bool) Mail {
 	root := email.BuildMessageID(t.ID, 0, n.domain())
 	headers := map[string]string{}
+	messageID := ""
 	switch kind {
 	case threadAnchor:
-		headers["Message-ID"] = root
+		messageID = root
 	case threadReply:
-		headers["Message-ID"] = email.BuildMessageID(t.ID, replyID, n.domain())
+		messageID = email.BuildMessageID(t.ID, replyID, n.domain())
 		headers["In-Reply-To"] = root
 		headers["References"] = root
 	default:
 		headers["In-Reply-To"] = root
 		headers["References"] = root
+	}
+	if messageID != "" && !n.OmitMessageIDHeader {
+		headers["Message-ID"] = messageID
 	}
 	url := ""
 	if n.TicketURL != nil {
@@ -367,13 +376,14 @@ func (n *Notifier) message(t *models.Ticket, to, subject, body string, kind thre
 		text += "\n\nView the ticket: " + url
 	}
 	return Mail{
-		To:      to,
-		From:    n.From,
-		ReplyTo: BuildSignedReplyTo(t.ID, n.InboundSecret, n.domain()),
-		Subject: subject,
-		Text:    text,
-		HTML:    htmlBody,
-		Headers: headers,
+		To:        to,
+		From:      n.From,
+		ReplyTo:   BuildSignedReplyTo(t.ID, n.InboundSecret, n.domain()),
+		Subject:   subject,
+		Text:      text,
+		HTML:      htmlBody,
+		Headers:   headers,
+		MessageID: messageID,
 	}
 }
 

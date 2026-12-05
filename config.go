@@ -85,6 +85,16 @@ type NotificationConfig struct {
 	// services.DefaultEmailBranding.
 	Branding services.EmailBranding
 
+	// OmitMessageIDHeader leaves the Message-ID header out of the messages
+	// handed to Mailer, for a host mailer that sets its own Message-ID and
+	// refuses one in the headers. Default false: Escalated sets
+	// Message-ID on the new-ticket email (<ticket-{id}@Domain>) and on reply
+	// emails, and In-Reply-To / References to the new-ticket id on the rest.
+	// With it on, In-Reply-To and References are still set, and each
+	// message's id is in services.Mail.MessageID for a mailer that can pass
+	// it on another way. See docs/notification-emails.md#threading.
+	OmitMessageIDHeader bool
+
 	// Sync sends inline instead of in the background (tests).
 	Sync bool
 }
