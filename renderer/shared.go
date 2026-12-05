@@ -1,6 +1,9 @@
 package renderer
 
-import "context"
+import (
+	"context"
+	"net/http"
+)
 
 type sharedKey struct{}
 
@@ -19,6 +22,18 @@ func WithShared(ctx context.Context, key string, value func() any) context.Conte
 	existing, _ := ctx.Value(sharedKey{}).([]sharedProp)
 	next := append(append([]sharedProp{}, existing...), sharedProp{key: key, value: value})
 	return context.WithValue(ctx, sharedKey{}, next)
+}
+
+// SharedProps returns props with the props Escalated shares with every page
+// of the request added (the ziggy route list, the escalated object with its
+// features, permissions, plugins and agent panel data, and every other prop
+// added with WithShared), merged by the rules WithShared describes. It is the
+// step InertiaRenderer takes before rendering: a custom Renderer, such as a
+// host framework's own Inertia adapter, calls it so its pages carry the same
+// props without rendering through InertiaRenderer. props is not changed; with
+// nothing shared, props itself is returned.
+func SharedProps(r *http.Request, props map[string]any) map[string]any {
+	return withSharedProps(r.Context(), props)
 }
 
 // withSharedProps returns props with the request's shared props added.
