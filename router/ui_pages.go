@@ -217,6 +217,10 @@ func wireUIPages(esc *escalated.Escalated, agentH *handlers.AgentHandler, custom
 	// Whether the recurring jobs run: the Settings page's `scheduler` prop.
 	adminH.Scheduler = esc.SchedulerStatus
 
+	// The reply-by-email options on the Settings page.
+	adminH.Replies = esc.ReplySettings()
+	adminH.InboundSecretSet = cfg.Notifications.InboundSecret != ""
+
 	// The "require two-factor" setting, offered while two-factor is on.
 	if esc.Features.TwoFactor {
 		adminH.TwoFactorRequired = esc.TwoFactorRequired

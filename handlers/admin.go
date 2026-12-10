@@ -12,6 +12,7 @@ import (
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
+	"github.com/escalated-dev/escalated-go/services/email"
 	"github.com/escalated-dev/escalated-go/store"
 )
 
@@ -57,6 +58,12 @@ type AdminHandler struct {
 	// (Escalated.SchedulerStatus), shown on the Settings page as the
 	// `scheduler` prop. Set by the router; nil leaves the prop out.
 	Scheduler func(ctx context.Context) *services.SchedulerStatus
+
+	// Replies, set by the router, makes the Settings page offer and save
+	// the reply-by-email options (reopening, quoted history, and, while
+	// InboundSecretSet, agent replies by email).
+	Replies          *email.ReplySettings
+	InboundSecretSet bool
 }
 
 func (h *AdminHandler) slaIndexURL() string {

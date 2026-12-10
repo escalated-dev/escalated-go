@@ -17,6 +17,7 @@ import (
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/plugins"
 	"github.com/escalated-dev/escalated-go/services"
+	"github.com/escalated-dev/escalated-go/services/email"
 )
 
 // NewsletterPermissionCheck lets hosts with granular permissions enforce
@@ -94,6 +95,20 @@ type NotificationConfig struct {
 	// message's id is in services.Mail.MessageID for a mailer that can pass
 	// it on another way. See docs/notification-emails.md#threading.
 	OmitMessageIDHeader bool
+
+	// Replies is the configured fallback for the reply-by-email options:
+	// agent replies by email, sender checks, reopening on an emailed reply
+	// and cutting quoted history. An admin can change each on the Settings
+	// page, and a saved value wins. Unset fields also read
+	// ESCALATED_AGENT_EMAIL_REPLIES,
+	// ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH,
+	// ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS (comma-separated),
+	// ESCALATED_REOPEN_ON_REQUESTER_REPLY, ESCALATED_REOPEN_ON_AGENT_REPLY and
+	// ESCALATED_STRIP_QUOTED_REQUESTER_REPLIES (through Getenv). The zero
+	// value, with none of those set, is the behaviour from before them.
+	// Agent replies also need InboundSecret. See
+	// docs/agent-email-replies.md.
+	Replies email.ReplyConfig
 
 	// Sync sends inline instead of in the background (tests).
 	Sync bool
