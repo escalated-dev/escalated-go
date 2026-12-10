@@ -20,7 +20,10 @@ import (
 //   - knowledge_base_enabled and knowledge_base_public, which the widget
 //     reads (KBSettingsFromStore);
 //   - widget_allowed_origins, the sites that may embed the widget (also
-//     saved through PUT /admin/settings/widget).
+//     saved through PUT /admin/settings/widget);
+//   - the reply-by-email options (email.ReplyHandlingSettingKeys, and
+//     email.AgentReplySettingKeys while an inbound secret is set), when the
+//     router sets Replies. See docs/agent-email-replies.md.
 //
 // Guest tickets, attachments, reference prefix, inbound mail and the widget's
 // appearance come from Config here, not from the settings table.
