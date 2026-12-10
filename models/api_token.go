@@ -10,6 +10,10 @@ const (
 	APITokenAbilityAll   = "*"
 )
 
+// APITokenKindMCP is the kind of the tokens agents make on the "Connect an
+// AI assistant" page (docs/mcp.md). They work only on the MCP endpoint.
+const APITokenKindMCP = "mcp"
+
 // APITokenAbilities are the abilities a token may be given.
 var APITokenAbilities = []string{APITokenAbilityAgent, APITokenAbilityAdmin, APITokenAbilityAll}
 
@@ -18,11 +22,14 @@ var APITokenAbilities = []string{APITokenAbilityAgent, APITokenAbilityAdmin, API
 // Only the SHA-256 digest of the token is stored (TokenHash), and it is never
 // serialized: the plain text is shown once, when the token is created.
 type APIToken struct {
-	ID         int64      `json:"id"`
-	UserID     UserID     `json:"user_id"`
-	Name       string     `json:"name"`
-	TokenHash  string     `json:"-"`
-	Abilities  []string   `json:"abilities"`
+	ID        int64    `json:"id"`
+	UserID    UserID   `json:"user_id"`
+	Name      string   `json:"name"`
+	TokenHash string   `json:"-"`
+	Abilities []string `json:"abilities"`
+	// Kind is empty for a token an admin issued, and APITokenKindMCP for one
+	// an agent made to connect an AI assistant.
+	Kind       string     `json:"kind"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	LastUsedIP *string    `json:"last_used_ip"`
 	ExpiresAt  *time.Time `json:"expires_at"`

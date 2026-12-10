@@ -400,6 +400,8 @@ type TicketFilters struct {
 	Search         string  `json:"search,omitempty"`
 	SLABreached    *bool   `json:"sla_breached,omitempty"`
 	Unassigned     bool    `json:"unassigned,omitempty"`
+	// ExcludeSnoozed leaves snoozed tickets out.
+	ExcludeSnoozed bool `json:"exclude_snoozed,omitempty"`
 
 	// Open keeps unresolved, unsnoozed tickets (Ticket.IsOpen).
 	Open bool `json:"open,omitempty"`
