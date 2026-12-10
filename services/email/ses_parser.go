@@ -137,7 +137,24 @@ func (SESInboundParser) Parse(rawPayload interface{}) (InboundMessage, error) {
 		InReplyTo:  inReplyTo,
 		References: references,
 		Headers:    headers,
+		// The receipt verdicts, from the notification AWS signs. Any
+		// Authentication-Results header inside the message is not read.
+		Authentication: sesAuthentication(notification, mailObj),
 	}, nil
+}
+
+// sesAuthentication reads receipt.spfVerdict / dkimVerdict / dmarcVerdict.
+func sesAuthentication(notification, mailObj map[string]interface{}) *SenderAuthentication {
+	receipt, _ := notification["receipt"].(map[string]interface{})
+	var signatures []string
+	arr, _ := mailObj["headers"].([]interface{})
+	for _, entry := range arr {
+		obj, ok := entry.(map[string]interface{})
+		if ok && strings.EqualFold(stringAt(obj, "name"), "DKIM-Signature") {
+			signatures = append(signatures, stringAt(obj, "value"))
+		}
+	}
+	return SenderAuthenticationFromSES(receipt, stringAt(mailObj, "source"), signatures)
 }
 
 // parseFirstAddressList accepts a JSON array of RFC 5322 address

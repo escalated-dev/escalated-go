@@ -45,6 +45,15 @@ func (MailgunInboundParser) Parse(rawPayload interface{}) (InboundMessage, error
 	if v := m["References"]; v != "" {
 		headers["References"] = v
 	}
+	// message-headers is every header of the message, in order. The ones
+	// named above keep the values Mailgun sent as fields; the rest (To,
+	// Delivered-To, Auto-Submitted, ...) are added from here.
+	ordered := mailgunMessageHeaders(m["message-headers"])
+	for _, h := range ordered {
+		if _, set := headers[h.Name]; !set && h.Name != "" && !strings.EqualFold(h.Name, "Message-Id") {
+			headers[h.Name] = h.Value
+		}
+	}
 
 	return InboundMessage{
 		FromEmail:   fromEmail,
@@ -58,7 +67,36 @@ func (MailgunInboundParser) Parse(rawPayload interface{}) (InboundMessage, error
 		References:  m["References"],
 		Headers:     headers,
 		Attachments: parseMailgunAttachments(m["attachments"]),
+		// The first Authentication-Results in message-headers, which
+		// Mailgun sends in message order, top first: the one the receiving
+		// server added. Later ones arrived with the message.
+		Authentication: SenderAuthenticationFromHeaders(ordered),
 	}, nil
+}
+
+// mailgunMessageHeaders decodes Mailgun's message-headers field, a JSON
+// list of [name, value] pairs. Anything malformed is skipped.
+func mailgunMessageHeaders(jsonStr string) []HeaderField {
+	if jsonStr == "" {
+		return nil
+	}
+	var pairs []interface{}
+	if err := json.Unmarshal([]byte(jsonStr), &pairs); err != nil {
+		return nil
+	}
+	var out []HeaderField
+	for _, entry := range pairs {
+		pair, ok := entry.([]interface{})
+		if !ok || len(pair) != 2 {
+			continue
+		}
+		name, nameOK := pair[0].(string)
+		value, valueOK := pair[1].(string)
+		if nameOK && valueOK {
+			out = append(out, HeaderField{Name: name, Value: value})
+		}
+	}
+	return out
 }
 
 // flattenToStringMap accepts map[string]string, map[string]interface{},
