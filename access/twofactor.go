@@ -2,8 +2,6 @@ package access
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -24,6 +22,7 @@ import (
 	"github.com/pquerna/otp/hotp"
 	"github.com/pquerna/otp/totp"
 
+	"github.com/escalated-dev/escalated-go/internal/sealbox"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/models"
 )
@@ -262,40 +261,21 @@ func RecoveryCodes() ([]string, error) {
 	return codes, nil
 }
 
-func (t *TwoFactor) aead() (cipher.AEAD, error) {
-	if len(t.Key) == 0 {
-		return nil, errors.New("escalated: no two-factor key")
-	}
-	key := sha256.Sum256(append([]byte("escalated two-factor seal\x00"), t.Key...))
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
+// twoFactorSealLabel separates two-factor secrets from other sealed values.
+const twoFactorSealLabel = "escalated two-factor seal"
 
 func (t *TwoFactor) seal(plain []byte) (string, error) {
-	aead, err := t.aead()
-	if err != nil {
-		return "", err
+	if len(t.Key) == 0 {
+		return "", errors.New("escalated: no two-factor key")
 	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-	return base64.RawStdEncoding.EncodeToString(aead.Seal(nonce, nonce, plain, nil)), nil
+	return sealbox.Seal(twoFactorSealLabel, t.Key, plain)
 }
 
 func (t *TwoFactor) open(sealed string) ([]byte, error) {
-	aead, err := t.aead()
-	if err != nil {
-		return nil, err
+	if len(t.Key) == 0 {
+		return nil, errors.New("escalated: no two-factor key")
 	}
-	raw, err := base64.RawStdEncoding.DecodeString(sealed)
-	if err != nil || len(raw) < aead.NonceSize() {
-		return nil, errors.New("not a sealed value")
-	}
-	return aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], nil)
+	return sealbox.Open(twoFactorSealLabel, t.Key, sealed)
 }
 
 // passMark is the value of the challenge cookie: the user id, bound to the
