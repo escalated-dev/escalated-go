@@ -149,6 +149,55 @@ func mountSSO(r ticketRoutes, h *handlers.SSOHandler) {
 	r.Post("/sso/jwt/callback", h.JWTCallback)
 }
 
+// newAIAssistHandler builds AI assist's agent and admin endpoints, or nil
+// without a database.
+func newAIAssistHandler(esc *escalated.Escalated) *handlers.AIAssistHandler {
+	assist := esc.AIAssist()
+	if assist == nil {
+		return nil
+	}
+	cfg := esc.Config
+	return &handlers.AIAssistHandler{
+		AI:    assist,
+		Store: esc.Store,
+		Pages: handlers.PageSupport{
+			Renderer:    esc.Renderer,
+			RoutePrefix: cfg.RoutePrefix,
+			UserID:      cfg.UserIDFunc,
+			Users:       handlers.UserLookup{Name: cfg.UserName, Email: cfg.UserEmail},
+		},
+	}
+}
+
+// mountAIAssistAgent adds AI assist's agent endpoints
+// (escalated.agent.tickets.ai.* and escalated.agent.ai.rewrite), relative to
+// the agent area. They answer 404 while AI assist is off.
+func mountAIAssistAgent(r ticketRoutes, h *handlers.AIAssistHandler) {
+	if h == nil {
+		return
+	}
+	r.Post("/tickets/{id}/ai/suggest-reply", h.SuggestReply)
+	r.Post("/tickets/{id}/ai/summarize", h.Summarize)
+	r.Post("/ai/rewrite", h.Rewrite)
+}
+
+// mountAIAssistSettings adds Admin > Settings > AI assist
+// (escalated.admin.settings.ai.*), relative to the admin area. The page stays
+// reachable while AI assist is off, so an admin can set it up.
+func mountAIAssistSettings(r ticketRoutes, h *handlers.AIAssistHandler) {
+	if h == nil {
+		return
+	}
+	r.Get("/settings/ai", h.SettingsPage)
+	r.Post("/settings/ai", h.UpdateSettings)
+	r.Get("/settings/ai/usage", h.Usage)
+	r.Post("/settings/ai/test", h.Test)
+	r.Post("/settings/ai/models", h.Models)
+	r.Post("/settings/ai/connections", h.StoreConnection)
+	r.Put("/settings/ai/connections/{id}", h.UpdateConnection)
+	r.Delete("/settings/ai/connections/{id}", h.DestroyConnection)
+}
+
 // mountSSOSettings adds Admin > Settings > SSO (escalated.admin.settings.sso
 // and .sso.update), relative to the admin area.
 func mountSSOSettings(r ticketRoutes, h *handlers.SSOHandler) {
@@ -190,6 +239,9 @@ func wireUIPages(esc *escalated.Escalated, agentH *handlers.AgentHandler, custom
 	agentH.IsAdmin = cfg.AdminCheck
 	agentH.Access = esc.Access
 	agentH.Panel = esc.AgentPanel()
+	if assist := esc.AIAssist(); assist != nil {
+		agentH.AI = assist.PageProp
+	}
 
 	customerH.DB = cfg.DB
 	customerH.TablePrefix = cfg.TablePrefix

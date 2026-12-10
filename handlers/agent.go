@@ -60,6 +60,10 @@ type AgentHandler struct {
 	// Panel keeps the agent panel's data: the list rows' is_unread and
 	// requester presence, and opening a ticket marks it read. Optional.
 	Panel *services.AgentPanel
+
+	// AI is the agent ticket page's `ai` prop (AI assist's PageProp): nil
+	// while AI assist is off. Optional.
+	AI func(ctx context.Context) any
 }
 
 // NewAgentHandler creates a new AgentHandler.
@@ -387,6 +391,12 @@ func (h *AgentHandler) renderShow(w http.ResponseWriter, r *http.Request, t *mod
 	queue := recalledQueue(r, uid, views)
 	props["queue"] = queueProp(queue)
 	props["inbox"] = h.inboxProp(ctx, uid, queue, views)
+	// AI assist (docs/ai-assist.md): null while it is off.
+	var aiProp any
+	if h.AI != nil {
+		aiProp = h.AI(ctx)
+	}
+	props["ai"] = aiProp
 	_ = h.renderer.Render(w, r, "Escalated/Agent/TicketShow", props)
 }
 

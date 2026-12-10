@@ -168,6 +168,7 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 	// Single sign-on (escalated.sso.*), 404 while SSO is off
 	// (docs/access-control.md).
 	ssoH := newSSOHandler(esc)
+	aiH := newAIAssistHandler(esc)
 	ssoGate := access.RequireFeature(esc.Features.SSO)
 	mountSSO(muxGroup{mux: mux, prefix: prefix, mw: ssoGate}, ssoH)
 
@@ -328,6 +329,9 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 
 		// Canned responses visible to this agent (shared + own).
 		mux.Handle("GET "+prefix+"/agent/canned-responses", agentMW(http.HandlerFunc(cannedH.AgentList)))
+
+		// AI assist (docs/ai-assist.md), 404 while it is off.
+		mountAIAssistAgent(muxGroup{mux: mux, prefix: prefix + "/agent", mw: agentMW}, aiH)
 
 		// Live chat console: {id} is the chat ticket's id.
 		mux.Handle("GET "+prefix+"/agent/chat/sessions", agentMW(http.HandlerFunc(chatH.ListSessions)))
@@ -583,6 +587,8 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 		mux.Handle("POST "+prefix+"/admin/settings/email", adminMW(http.HandlerFunc(adminH.UpdateEmailSettings)))
 		mux.Handle("GET "+prefix+"/admin/settings/widget", adminMW(http.HandlerFunc(adminH.GetWidgetSettings)))
 		mux.Handle("PUT "+prefix+"/admin/settings/widget", adminMW(http.HandlerFunc(adminH.UpdateWidgetSettings)))
+		// Admin > Settings > AI assist (docs/ai-assist.md).
+		mountAIAssistSettings(muxGroup{mux: mux, prefix: prefix + "/admin", mw: adminMW}, aiH)
 
 		// Users (host User table: list + grant/revoke admin/agent).
 		// Audit log of admin changes (Laravel AuditLogController).
