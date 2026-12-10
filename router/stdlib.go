@@ -180,6 +180,13 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 	// change status and priority. The auth, guest and knowledge-base routes
 	// below stay public.
 	apiMW := middleware.RequireAgentOrAdmin(cfg.AgentCheck, cfg.AdminCheck)
+	// The MCP server (docs/mcp.md). Escalated.APITokenMiddleware guards it:
+	// 404 while MCP is off, then the token, origin and rate limit checks.
+	if mcpH := esc.MCPHandler(ticketSvc); mcpH != nil {
+		for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+			mux.Handle(method+" "+prefix+"/api/mcp", mcpH)
+		}
+	}
 	mux.Handle("GET "+prefix+"/api/tickets", apiMW(http.HandlerFunc(apiH.ListTickets)))
 	mux.Handle("POST "+prefix+"/api/tickets", apiMW(http.HandlerFunc(apiH.CreateTicket)))
 	mux.Handle("GET "+prefix+"/api/tickets/{id}", apiMW(http.HandlerFunc(apiH.ShowTicket)))
@@ -313,6 +320,9 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 		mux.Handle("PUT "+prefix+"/agent/status", agentMW(http.HandlerFunc(panelH.Status)))
 		mux.Handle("POST "+prefix+"/agent/status", agentMW(http.HandlerFunc(panelH.Status)))
 		mux.Handle("GET "+prefix+"/agent/kb/search", agentMW(http.HandlerFunc(panelH.KBSearch)))
+		// Connect an AI assistant (MCP); 404 while MCP is off.
+		mcpPages := newMCPPages(esc)
+		mountMCPAgent(muxGroup{mux, prefix + "/agent", agentMW}, mcpPages)
 		mux.Handle("GET "+prefix+"/agent/notifications", agentMW(http.HandlerFunc(panelH.Notifications)))
 		mux.Handle("POST "+prefix+"/agent/notifications/read-all", agentMW(http.HandlerFunc(panelH.ReadAllNotifications)))
 		mux.Handle("POST "+prefix+"/agent/notifications/{id}/read", agentMW(http.HandlerFunc(panelH.ReadNotification)))
@@ -572,6 +582,7 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 		// The Settings sub-pages (escalated.admin.settings.*).
 		mux.Handle("GET "+prefix+"/admin/settings", adminMW(http.HandlerFunc(adminH.SettingsPage)))
 		mux.Handle("POST "+prefix+"/admin/settings", adminMW(http.HandlerFunc(adminH.UpdateSettings)))
+		mountMCPSettings(muxGroup{mux, prefix + "/admin", adminMW}, mcpPages)
 		mux.Handle("GET "+prefix+"/admin/settings/csat", adminMW(http.HandlerFunc(adminH.CsatSettingsPage)))
 		mux.Handle("POST "+prefix+"/admin/settings/csat", adminMW(http.HandlerFunc(adminH.UpdateCsatSettings)))
 		mux.Handle("GET "+prefix+"/admin/settings/data-retention", adminMW(http.HandlerFunc(adminH.DataRetentionPage)))

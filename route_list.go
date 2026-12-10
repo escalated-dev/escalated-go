@@ -55,6 +55,10 @@ var builtInRoutes = map[string]NamedRoute{
 	"escalated.agent.notifications.index":    {"agent/notifications", routeGet},
 	"escalated.agent.notifications.read":     {"agent/notifications/{id}/read", routePost},
 	"escalated.agent.notifications.read-all": {"agent/notifications/read-all", routePost},
+	// Connect an AI assistant (MCP, docs/mcp.md).
+	"escalated.agent.mcp.index":          {"agent/ai-assistants", routeGet},
+	"escalated.agent.mcp.tokens.store":   {"agent/ai-assistants/tokens", routePost},
+	"escalated.agent.mcp.tokens.destroy": {"agent/ai-assistants/tokens/{token}", routeDelete},
 	// The live chat on the ticket screen: {session} is the chat session id.
 	"escalated.admin.chat.end":      {"agent/chat/{session}/end", routePost},
 	"escalated.admin.chat.transfer": {"agent/chat/{session}/transfer", routePost},
@@ -268,6 +272,8 @@ var builtInRoutes = map[string]NamedRoute{
 	// Settings
 	"escalated.admin.settings":                       {"admin/settings", routeGet},
 	"escalated.admin.settings.update":                {"admin/settings", routePost},
+	"escalated.admin.settings.mcp":                   {"admin/settings/mcp", routeGet},
+	"escalated.admin.settings.mcp.update":            {"admin/settings/mcp", routePost},
 	"escalated.admin.settings.csat":                  {"admin/settings/csat", routeGet},
 	"escalated.admin.settings.csat.update":           {"admin/settings/csat", routePost},
 	"escalated.admin.settings.data-retention":        {"admin/settings/data-retention", routeGet},
