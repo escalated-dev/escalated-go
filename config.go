@@ -366,6 +366,12 @@ type Config struct {
 	// docs/agent-panel.md.
 	AgentPanel AgentPanelConfig
 
+	// AI configures AI assist for agents: Suggest reply, Summarize and
+	// Rewrite, sent to a provider connection an admin adds under Admin >
+	// Settings > AI assist. Off until an admin turns it on. See
+	// docs/ai-assist.md.
+	AI AIConfig
+
 	// UserKeyType is the kind of key the host's users have, which sets the
 	// column type of every host user id when Migrate creates the tables:
 	// "uuid", "string" or "varchar" make them VARCHAR(255); "int", "bigint"
