@@ -15,6 +15,12 @@ const (
 	OutcomeRepliedToExisting Outcome = "replied_to_existing"
 	OutcomeCreatedNew        Outcome = "created_new"
 	OutcomeSkipped           Outcome = "skipped"
+	// OutcomeRejected is an agent's emailed reply that failed a check
+	// (ProcessResult.Reason says which). Nothing was posted or created.
+	OutcomeRejected Outcome = "rejected"
+	// OutcomeIgnored is an automatic reply (out of office) sent to an agent
+	// reply address. Nothing was posted or created, and no notice sent.
+	OutcomeIgnored Outcome = "ignored"
 )
 
 // ProcessResult is returned by InboundEmailService.Process. Carries
@@ -26,6 +32,11 @@ type ProcessResult struct {
 	TicketID                   int64
 	ReplyID                    int64
 	PendingAttachmentDownloads []PendingAttachment
+	// Reason is the Reject* code for OutcomeRejected, else "".
+	Reason string
+	// InternalNote is set when an agent's emailed reply was saved as an
+	// internal note (#note).
+	InternalNote bool
 }
 
 // PendingAttachment represents a provider-hosted attachment that the
@@ -76,6 +87,8 @@ type InboundEmailService struct {
 	router     *InboundRouter
 	tickets    TicketWriter
 	requesters RequesterEmailResolver
+	settings   *ReplySettings
+	agents     *AgentReplies
 }
 
 // RequesterEmailResolver returns the email address of a ticket's
@@ -107,12 +120,17 @@ func (s *InboundEmailService) WithRequesterEmailResolver(r RequesterEmailResolve
 //
 // Resolution:
 //
+//   - an agent Reply-To among the recipients, while agent replies are on
+//     (WithReplySettings, WithAgentReplies) and the router has a secret:
+//     the reply is posted as that agent, or rejected (outcome = REJECTED,
+//     Reason set) or ignored as an automatic reply (outcome = IGNORED).
+//     It never opens a ticket. See processAgentReply.
 //   - router.ResolveTicket → ticket found and From is the ticket's
 //     requester: AddReply posted as that requester (the requester
 //     user, or an "inbound_email" guest reply). A resolved or closed
-//     ticket is then reopened (ChangeStatus to StatusReopened); a
-//     failed reopen is logged and the reply stands. outcome =
-//     REPLIED_TO_EXISTING.
+//     ticket is then reopened (ChangeStatus to StatusReopened) as the
+//     requester reopen setting says (default always); a failed reopen is
+//     logged and the reply stands. outcome = REPLIED_TO_EXISTING.
 //   - noise (SNS confirmation, empty body+subject): outcome = SKIPPED,
 //     no side effects.
 //   - router miss, or a sender who is not the requester:
@@ -126,6 +144,10 @@ func (s *InboundEmailService) WithRequesterEmailResolver(r RequesterEmailResolve
 // (Mailgun DownloadURL without inline Content) surface in
 // PendingAttachmentDownloads for a follow-up worker.
 func (s *InboundEmailService) Process(ctx context.Context, message InboundMessage) (ProcessResult, error) {
+	if address := s.agentReplyAddress(ctx, message); address != "" {
+		return s.processAgentReply(ctx, message, address)
+	}
+
 	ticket, err := s.router.ResolveTicket(ctx, message)
 	if err != nil {
 		return ProcessResult{}, err
@@ -137,11 +159,11 @@ func (s *InboundEmailService) Process(ctx context.Context, message InboundMessag
 			return ProcessResult{}, err
 		}
 		if accepted {
-			reply, err := s.tickets.AddReply(ctx, ticket.ID, message.Body(), authorType, authorID, false)
+			reply, err := s.tickets.AddReply(ctx, ticket.ID, s.requesterReplyBody(ctx, message), authorType, authorID, false)
 			if err != nil {
 				return ProcessResult{}, err
 			}
-			s.reopenIfFinished(ctx, ticket, authorID)
+			s.reopenAfterReply(ctx, ticket, ReplyKindRequester, authorID)
 			return ProcessResult{
 				Outcome:                    OutcomeRepliedToExisting,
 				TicketID:                   ticket.ID,
@@ -213,16 +235,17 @@ func (s *InboundEmailService) replyAuthor(ctx context.Context, ticket *models.Ti
 	return nil, nil, false, nil
 }
 
-// reopenIfFinished reopens a resolved or closed ticket after its
-// requester replied, matching the Laravel reference. A refused or
-// failed transition is logged; the reply has already been posted.
-func (s *InboundEmailService) reopenIfFinished(ctx context.Context, ticket *models.Ticket, causerID *models.UserID) {
-	if ticket.Status != models.StatusResolved && ticket.Status != models.StatusClosed {
-		return
+// requesterReplyBody is the body of a requester's emailed reply: as sent,
+// or with quoted history cut while strip_quoted_requester_replies is on (a
+// reply with nothing above the quote is kept whole).
+func (s *InboundEmailService) requesterReplyBody(ctx context.Context, message InboundMessage) string {
+	if !s.settings.StripQuotedRequesterReplies(ctx) {
+		return message.Body()
 	}
-	if err := s.tickets.ChangeStatus(ctx, ticket.ID, models.StatusReopened, causerID); err != nil {
-		log.Printf("[InboundEmailService] could not reopen ticket #%d from inbound email reply: %v", ticket.ID, err)
+	if message.BodyText != "" {
+		return StripQuotedText(message.BodyText, true)
 	}
+	return StripQuotedHTML(message.BodyHTML, true)
 }
 
 func normalizeEmail(email string) string {

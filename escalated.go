@@ -38,6 +38,7 @@ import (
 
 	"github.com/escalated-dev/escalated-go/access"
 	"github.com/escalated-dev/escalated-go/handlers"
+	"github.com/escalated-dev/escalated-go/middleware"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/plugins"
 	"github.com/escalated-dev/escalated-go/renderer"
@@ -77,6 +78,9 @@ type Escalated struct {
 
 	importsOnce sync.Once
 	imports     *services.ImportService
+
+	rejectionLimiterOnce  sync.Once
+	rejectionLimiterStore *middleware.MemoryGuestRateLimitStore
 
 	mcpOnce    sync.Once
 	mcpLimiter handlers.MCPRateLimitStore
@@ -204,7 +208,7 @@ func New(cfg Config) (*Escalated, error) {
 	if err != nil {
 		return nil, err
 	}
-	return finish(checkAccess(wirePlugins(&Escalated{
+	return finish(checkAccess(wirePlugins(wireReplies(&Escalated{
 		Access:        access,
 		Config:        cfg,
 		Store:         s,
@@ -213,7 +217,7 @@ func New(cfg Config) (*Escalated, error) {
 		Notifier:      newNotifier(cfg, access),
 		Plugins:       pluginHost,
 		setupProblems: problems,
-	})))
+	}))))
 }
 
 // NewSQLite is New with the SQLite store chosen explicitly, skipping detection.
@@ -245,7 +249,7 @@ func NewSQLite(cfg Config) (*Escalated, error) {
 	if err != nil {
 		return nil, err
 	}
-	return finish(checkAccess(wirePlugins(&Escalated{
+	return finish(checkAccess(wirePlugins(wireReplies(&Escalated{
 		Access:        access,
 		Config:        cfg,
 		Store:         s,
@@ -254,7 +258,7 @@ func NewSQLite(cfg Config) (*Escalated, error) {
 		Notifier:      newNotifier(cfg, access),
 		Plugins:       pluginHost,
 		setupProblems: problems,
-	})))
+	}))))
 }
 
 // wirePlugins gives the plugin context its domain: the store, a ticket
@@ -691,13 +695,8 @@ func newNotifier(cfg Config, access *ticketaccess.Access) *services.Notifier {
 	if branding.CompanyName == "" {
 		branding.CompanyName = def.CompanyName
 	}
-	domain := n.Domain
+	domain := notificationDomain(n)
 	base := strings.TrimRight(n.BaseURL, "/")
-	if domain == "" && base != "" {
-		if u, err := url.Parse(base); err == nil {
-			domain = u.Hostname()
-		}
-	}
 	var ticketURL func(t *models.Ticket, agent bool) string
 	if base != "" {
 		prefix := base + cfg.RoutePrefix
@@ -725,6 +724,20 @@ func newNotifier(cfg Config, access *ticketaccess.Access) *services.Notifier {
 
 		OmitMessageIDHeader: n.OmitMessageIDHeader,
 	}
+}
+
+// notificationDomain is NotificationConfig.Domain, else the host of
+// BaseURL, else "" (the notifier then uses "escalated.dev").
+func notificationDomain(n NotificationConfig) string {
+	if n.Domain != "" {
+		return n.Domain
+	}
+	if base := strings.TrimRight(n.BaseURL, "/"); base != "" {
+		if u, err := url.Parse(base); err == nil {
+			return u.Hostname()
+		}
+	}
+	return ""
 }
 
 // Roles returns the roles & permissions store over the host database: seed

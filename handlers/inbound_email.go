@@ -47,7 +47,7 @@ func NewInboundEmailHandler(service *email.InboundEmailService, secret string, p
 // Inbound is the HTTP handler for POST /escalated/webhook/email/inbound.
 // Returns:
 //   - 200 OK { status, outcome, ticket_id, reply_id, pending_attachment_downloads }
-//     on successful processing.
+//     on successful processing, plus reason for a rejected agent reply.
 //   - 401 Unauthorized on secret mismatch.
 //   - 400 Bad Request on unknown adapter or invalid payload.
 //   - 500 Internal Server Error on store errors from the service.
@@ -97,13 +97,19 @@ func (h *InboundEmailHandler) Inbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeInboundJSON(w, http.StatusOK, map[string]interface{}{
+	response := map[string]interface{}{
 		"status":                       statusForOutcome(result.Outcome),
 		"outcome":                      string(result.Outcome),
 		"ticket_id":                    result.TicketID,
 		"reply_id":                     result.ReplyID,
 		"pending_attachment_downloads": pendingToJSON(result.PendingAttachmentDownloads),
-	})
+	}
+	// A rejected agent reply is answered 200 so the provider does not
+	// retry it; the reason code is in the body and the log.
+	if result.Reason != "" {
+		response["reason"] = result.Reason
+	}
+	writeInboundJSON(w, http.StatusOK, response)
 }
 
 func statusForOutcome(o email.Outcome) string {
@@ -114,6 +120,10 @@ func statusForOutcome(o email.Outcome) string {
 		return "created"
 	case email.OutcomeSkipped:
 		return "skipped"
+	case email.OutcomeRejected:
+		return "rejected"
+	case email.OutcomeIgnored:
+		return "ignored"
 	default:
 		return "unknown"
 	}

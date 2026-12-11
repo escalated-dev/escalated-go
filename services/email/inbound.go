@@ -28,6 +28,75 @@ type InboundMessage struct {
 	References  string
 	Headers     map[string]string
 	Attachments []InboundAttachment
+	// Authentication holds the sender-authentication results the receiving
+	// side reported (SES receipt verdicts, or the first
+	// Authentication-Results header), or nil when the parser has none. See
+	// SenderAuthentication.
+	Authentication *SenderAuthentication
+}
+
+var addressPattern = regexp.MustCompile(`[^\s<>,;:"'()]+@[^\s<>,;:"'()]+`)
+
+// Header returns a header value, matching the name without regard to case.
+func (m InboundMessage) Header(name string) string {
+	if v, ok := m.Headers[name]; ok {
+		return v
+	}
+	for k, v := range m.Headers {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+// RecipientAddresses returns every address this message was delivered to,
+// as far as can be told: the parser's recipient, then the To, Delivered-To
+// and X-Original-To headers, in that order, without duplicates (compared
+// ignoring case; the first spelling is kept, since a user id in an agent
+// Reply-To may be case-sensitive).
+func (m InboundMessage) RecipientAddresses() []string {
+	values := []string{m.ToEmail, m.Header("To"), m.Header("Delivered-To"), m.Header("X-Original-To")}
+	seen := map[string]bool{}
+	var out []string
+	for _, value := range values {
+		for _, address := range addressPattern.FindAllString(value, -1) {
+			key := strings.ToLower(address)
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, address)
+			}
+		}
+	}
+	return out
+}
+
+// FromDomain returns the domain of the From address, lower-cased.
+func (m InboundMessage) FromDomain() string {
+	at := strings.LastIndexByte(m.FromEmail, '@')
+	if at < 0 {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(m.FromEmail[at+1:]))
+}
+
+// IsAutoReply reports whether the message is an automatic reply (an
+// out-of-office, a vacation responder): Auto-Submitted other than "no",
+// Precedence bulk, junk or auto_reply, or an X-Autoreply or X-Autorespond
+// header.
+func (m InboundMessage) IsAutoReply() bool {
+	autoSubmitted := strings.ToLower(strings.TrimSpace(m.Header("Auto-Submitted")))
+	if i := strings.IndexByte(autoSubmitted, ';'); i >= 0 {
+		autoSubmitted = strings.TrimSpace(autoSubmitted[:i])
+	}
+	if autoSubmitted != "" && autoSubmitted != "no" {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(m.Header("Precedence"))) {
+	case "bulk", "junk", "auto_reply":
+		return true
+	}
+	return strings.TrimSpace(m.Header("X-Autoreply")) != "" || strings.TrimSpace(m.Header("X-Autorespond")) != ""
 }
 
 // Body returns the best available body content — plain text

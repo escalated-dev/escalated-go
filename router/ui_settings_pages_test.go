@@ -3,6 +3,7 @@ package router_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -322,7 +323,10 @@ func TestAdminSettingsPage(t *testing.T) {
 				t.Errorf("defaults %v", settings)
 			}
 			supported := list(t, page.Props, "supported_settings")
-			if len(supported) != 3 || supported[0] != "knowledge_base_enabled" || supported[1] != "knowledge_base_public" || supported[2] != "widget_allowed_origins" {
+			// The reply-by-email reopen and quoted-history options follow;
+			// the agent reply options need an inbound secret, which this
+			// fixture does not set.
+			if fmt.Sprint(supported) != "[knowledge_base_enabled knowledge_base_public widget_allowed_origins reopen_on_requester_reply reopen_on_agent_reply strip_quoted_requester_replies]" {
 				t.Errorf("supported_settings %v", supported)
 			}
 

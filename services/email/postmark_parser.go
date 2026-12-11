@@ -65,7 +65,29 @@ func (PostmarkInboundParser) Parse(rawPayload interface{}) (InboundMessage, erro
 		References:  headers["References"],
 		Headers:     headers,
 		Attachments: extractAttachments(data),
+		// The first Authentication-Results in Postmark's Headers list,
+		// which keeps the message's order, top first: the one the
+		// receiving server added. Later ones arrived with the message.
+		Authentication: SenderAuthenticationFromHeaders(orderedPostmarkHeaders(data)),
 	}, nil
+}
+
+// orderedPostmarkHeaders lists the payload's Headers in their order.
+func orderedPostmarkHeaders(root map[string]interface{}) []HeaderField {
+	arr, _ := root["Headers"].([]interface{})
+	var out []HeaderField
+	for _, entry := range arr {
+		obj, ok := entry.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		name, nameOK := obj["Name"].(string)
+		value, valueOK := obj["Value"].(string)
+		if nameOK && valueOK {
+			out = append(out, HeaderField{Name: name, Value: value})
+		}
+	}
+	return out
 }
 
 // coerceToMap accepts raw JSON bytes or an already-decoded map.

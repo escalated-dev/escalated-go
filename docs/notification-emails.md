@@ -104,6 +104,11 @@ With `InboundSecret` set, every email also has a signed
 `Reply-To: reply+{id}.{hmac8}@{Domain}`, which the inbound email handlers
 verify to put an emailed reply back on its ticket.
 
+With agent replies by email on (`Notifications.Replies`, or the admin
+Settings page), staff recipients get a Reply-To of their own instead, and
+notifications start with a "reply above this line" marker. Off by default;
+see [agent replies by email](agent-email-replies.md).
+
 ## Links
 
 With `BaseURL` set, agents and followers get

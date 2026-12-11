@@ -185,7 +185,7 @@ Call `esc.Close()` on shutdown: it stops all of these runners and the plugin run
 - [All features](docs/features.md) · [Getting started](docs/getting-started.md) · [Configuration](docs/configuration.md) · [API routes](docs/api-routes.md)
 - [Custom actions, stores, statuses and translations](docs/customization.md) · [UI pages](docs/ui-pages.md)
 - [Access control](docs/access-control.md) · [API tokens](docs/api-tokens.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
-- [Notification emails](docs/notification-emails.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Guest access](docs/guest-access.md)
+- [Notification emails](docs/notification-emails.md) · [Agent replies by email](docs/agent-email-replies.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Guest access](docs/guest-access.md)
 - [Agent panel](docs/agent-panel.md) · [Embedding the admin](docs/embedding-admin.md) · [AI assist](docs/ai-assist.md) · [Connect an AI assistant (MCP)](docs/mcp.md)
 - [Plugins](docs/plugins.md) · [Newsletters](docs/newsletters.md)
 
