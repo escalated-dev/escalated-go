@@ -55,10 +55,12 @@
         "Escalated/Admin/Roles/Form",
         "Escalated/Admin/Roles/Index",
         "Escalated/Admin/Settings",
+        "Escalated/Admin/Settings/AiAssist",
         "Escalated/Admin/Settings/CsatSettings",
         "Escalated/Admin/Settings/DataRetention",
         "Escalated/Admin/Settings/DatabaseConnection",
         "Escalated/Admin/Settings/EmailSettings",
+        "Escalated/Admin/Settings/Mcp",
         "Escalated/Admin/Settings/PublicTickets",
         "Escalated/Admin/Settings/Sandbox",
         "Escalated/Admin/Settings/SsoSettings",
@@ -80,6 +82,7 @@
         "Escalated/Admin/Workflows/Form",
         "Escalated/Admin/Workflows/Index",
         "Escalated/Admin/Workflows/Logs",
+        "Escalated/Agent/ConnectAiAssistant",
         "Escalated/Agent/Dashboard",
         "Escalated/Agent/TicketIndex",
         "Escalated/Agent/TicketShow",
@@ -565,9 +568,19 @@
         "Escalated/Admin/Settings": {
             "props": [
                 "departments",
+                "setting_pages",
                 "settings",
                 "supported_settings",
                 "update_url"
+            ],
+            "required": []
+        },
+        "Escalated/Admin/Settings/AiAssist": {
+            "props": [
+                "connections",
+                "drivers",
+                "settings",
+                "usage"
             ],
             "required": []
         },
@@ -600,6 +613,17 @@
                 "defaultReplyAddress"
             ],
             "required": []
+        },
+        "Escalated/Admin/Settings/Mcp": {
+            "props": [
+                "connect_url",
+                "mcp_url",
+                "settings",
+                "update_url"
+            ],
+            "required": [
+                "update_url"
+            ]
         },
         "Escalated/Admin/Settings/PublicTickets": {
             "props": [
@@ -761,6 +785,20 @@
             ],
             "required": []
         },
+        "Escalated/Agent/ConnectAiAssistant": {
+            "props": [
+                "create_url",
+                "mcp_url",
+                "revoke_url_template",
+                "settings",
+                "tokens"
+            ],
+            "required": [
+                "create_url",
+                "mcp_url",
+                "revoke_url_template"
+            ]
+        },
         "Escalated/Agent/Dashboard": {
             "props": [
                 "myPerformance",
@@ -783,6 +821,7 @@
         "Escalated/Agent/TicketShow": {
             "props": [
                 "agents",
+                "ai",
                 "cannedResponses",
                 "customActions",
                 "departments",

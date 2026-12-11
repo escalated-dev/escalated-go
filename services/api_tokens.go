@@ -45,10 +45,16 @@ func HashAPIToken(plain string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const apiTokenColumns = `id, user_id, name, token, abilities, last_used_at, last_used_ip, expires_at, created_at, updated_at`
+const apiTokenColumns = `id, user_id, name, token, abilities, kind, last_used_at, last_used_ip, expires_at, created_at, updated_at`
 
 // Create issues a token for userID and returns it with its plain text.
 func (s *APITokenService) Create(ctx context.Context, userID models.UserID, name string, abilities []string, expiresAt *time.Time) (*models.APIToken, string, error) {
+	return s.CreateKind(ctx, userID, name, abilities, expiresAt, "")
+}
+
+// CreateKind is Create for a token of a kind (models.APITokenKindMCP); ""
+// is an ordinary token.
+func (s *APITokenService) CreateKind(ctx context.Context, userID models.UserID, name string, abilities []string, expiresAt *time.Time, kind string) (*models.APIToken, string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, "", err
@@ -63,8 +69,8 @@ func (s *APITokenService) Create(ctx context.Context, userID models.UserID, name
 	}
 	now := s.now().UTC()
 	res, err := sqldialect.ExecInsertContext(ctx, s.DB,
-		`INSERT INTO `+s.table()+` (user_id, name, token, abilities, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		string(userID), name, HashAPIToken(plain), string(encoded), utcPtr(expiresAt), now, now,
+		`INSERT INTO `+s.table()+` (user_id, name, token, abilities, kind, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		string(userID), name, HashAPIToken(plain), string(encoded), nullableKind(kind), utcPtr(expiresAt), now, now,
 	)
 	if err != nil {
 		return nil, "", err
@@ -83,6 +89,24 @@ func (s *APITokenService) Create(ctx context.Context, userID models.UserID, name
 // List returns every token, newest first.
 func (s *APITokenService) List(ctx context.Context) ([]*models.APIToken, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+apiTokenColumns+` FROM `+s.table()+` ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*models.APIToken{}
+	for rows.Next() {
+		t, err := scanAPIToken(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ListOwned returns userID's tokens of kind, newest first.
+func (s *APITokenService) ListOwned(ctx context.Context, userID models.UserID, kind string) ([]*models.APIToken, error) {
+	rows, err := s.DB.QueryContext(ctx, sqldialect.Rebind(s.DB, `SELECT `+apiTokenColumns+` FROM `+s.table()+` WHERE user_id = ? AND kind = ? ORDER BY created_at DESC, id DESC`), string(userID), kind)
 	if err != nil {
 		return nil, err
 	}
@@ -167,11 +191,12 @@ func scanAPIToken(row rowScanner) (*models.APIToken, error) {
 	var (
 		t         models.APIToken
 		abilities sql.NullString
+		kind      sql.NullString
 		lastUsed  sql.NullTime
 		lastIP    sql.NullString
 		expires   sql.NullTime
 	)
-	if err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.TokenHash, &abilities, &lastUsed, &lastIP, &expires, &t.CreatedAt, &t.UpdatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.TokenHash, &abilities, &kind, &lastUsed, &lastIP, &expires, &t.CreatedAt, &t.UpdatedAt); err != nil {
 		return nil, err
 	}
 	t.Abilities = []string{}
@@ -180,6 +205,7 @@ func scanAPIToken(row rowScanner) (*models.APIToken, error) {
 			return nil, err
 		}
 	}
+	t.Kind = kind.String
 	if lastUsed.Valid {
 		v := lastUsed.Time
 		t.LastUsedAt = &v
@@ -193,6 +219,15 @@ func scanAPIToken(row rowScanner) (*models.APIToken, error) {
 		t.ExpiresAt = &v
 	}
 	return &t, nil
+}
+
+// nullableKind stores an ordinary token's kind as NULL, as the rows made
+// before the column existed have it.
+func nullableKind(kind string) any {
+	if kind == "" {
+		return nil
+	}
+	return kind
 }
 
 func utcPtr(t *time.Time) any {

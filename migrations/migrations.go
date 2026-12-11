@@ -676,7 +676,49 @@ func migrationStatements(p, userCol string) []string {
 	stmts = append(stmts, roleStatements(p, userCol)...)
 	stmts = append(stmts, savedViewStatements(p, userCol)...)
 	stmts = append(stmts, agentPanelStatements(p)...)
-	return append(stmts, ssoStatements(p)...)
+	stmts = append(stmts, ssoStatements(p)...)
+	return append(stmts, aiStatements(p)...)
+}
+
+// aiStatements create AI assist's tables (docs/ai-assist.md), after
+// escalated-laravel's create_escalated_ai_connections_table and
+// create_escalated_ai_requests_table: the provider connections, each API key
+// sealed with the install secret, and the usage log, one row per request an
+// agent makes. The log has no foreign keys: a row outlives the ticket, the
+// connection and the user it names. prompt and response are filled only
+// while ai_log_content is on, sealed like the keys.
+func aiStatements(p string) []string {
+	return []string{
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			id BIGSERIAL PRIMARY KEY,
+			name VARCHAR(100) NOT NULL,
+			driver VARCHAR(32) NOT NULL,
+			base_url VARCHAR(500) NOT NULL,
+			api_key TEXT,
+			model VARCHAR(200) NOT NULL,
+			is_active BOOLEAN NOT NULL DEFAULT TRUE,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`, p+"ai_connections"),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			id BIGSERIAL PRIMARY KEY,
+			user_id VARCHAR(255),
+			ticket_id BIGINT,
+			ai_connection_id BIGINT,
+			feature VARCHAR(32) NOT NULL,
+			model VARCHAR(200),
+			input_tokens INTEGER,
+			output_tokens INTEGER,
+			duration_ms INTEGER,
+			status VARCHAR(16) NOT NULL,
+			error VARCHAR(500),
+			prompt TEXT,
+			response TEXT,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`, p+"ai_requests"),
+		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%sai_req_created ON %s (created_at)", p, p+"ai_requests"),
+	}
 }
 
 // savedViewStatements create the agents' saved ticket views, after

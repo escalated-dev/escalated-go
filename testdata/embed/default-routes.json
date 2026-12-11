@@ -2215,6 +2215,126 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/admin/settings/ai",
+        "handler": "handlers.(*AIAssistHandler).SettingsPage-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai",
+        "handler": "handlers.(*AIAssistHandler).UpdateSettings-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/connections",
+        "handler": "handlers.(*AIAssistHandler).StoreConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/admin/settings/ai/connections/{id}",
+        "handler": "handlers.(*AIAssistHandler).DestroyConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "PUT",
+        "pattern": "/support/admin/settings/ai/connections/{id}",
+        "handler": "handlers.(*AIAssistHandler).UpdateConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/models",
+        "handler": "handlers.(*AIAssistHandler).Models-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/test",
+        "handler": "handlers.(*AIAssistHandler).Test-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/admin/settings/ai/usage",
+        "handler": "handlers.(*AIAssistHandler).Usage-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/admin/settings/csat",
         "handler": "handlers.(*AdminHandler).CsatSettingsPage-fm",
         "middleware": [
@@ -2337,6 +2457,36 @@
         "method": "POST",
         "pattern": "/support/admin/settings/email",
         "handler": "handlers.(*AdminHandler).UpdateEmailSettings-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/admin/settings/mcp",
+        "handler": "handlers.(*MCPSettingsHandler).Index-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/mcp",
+        "handler": "handlers.(*MCPSettingsHandler).Update-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -3692,6 +3842,66 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/agent/ai-assistants",
+        "handler": "handlers.(*MCPConnectHandler).Index-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/ai-assistants/tokens",
+        "handler": "handlers.(*MCPConnectHandler).Store-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/agent/ai-assistants/tokens/{id}",
+        "handler": "handlers.(*MCPConnectHandler).Destroy-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/ai/rewrite",
+        "handler": "handlers.(*AIAssistHandler).Rewrite-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/agent/canned-responses",
         "handler": "handlers.(*CannedResponseHandler).AgentList-fm",
         "middleware": [
@@ -3979,6 +4189,36 @@
         "method": "POST",
         "pattern": "/support/agent/tickets/{id}/actions/{action}",
         "handler": "handlers.(*AgentHandler).CustomAction-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/tickets/{id}/ai/suggest-reply",
+        "handler": "handlers.(*AIAssistHandler).SuggestReply-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/tickets/{id}/ai/summarize",
+        "handler": "handlers.(*AIAssistHandler).Summarize-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -4611,6 +4851,48 @@
           "escalated-go.(*Escalated).RouteListMiddleware-fm",
           "~Inertia",
           "~kbPublicGuard"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
         ]
       },
       {
@@ -6260,6 +6542,46 @@
       },
       {
         "method": "GET",
+        "path": "/support/admin/settings/ai",
+        "pattern": "GET /support/admin/settings/ai"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai",
+        "pattern": "POST /support/admin/settings/ai"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/connections",
+        "pattern": "POST /support/admin/settings/ai/connections"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/admin/settings/ai/connections/1",
+        "pattern": "DELETE /support/admin/settings/ai/connections/{id}"
+      },
+      {
+        "method": "PUT",
+        "path": "/support/admin/settings/ai/connections/1",
+        "pattern": "PUT /support/admin/settings/ai/connections/{id}"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/models",
+        "pattern": "POST /support/admin/settings/ai/models"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/test",
+        "pattern": "POST /support/admin/settings/ai/test"
+      },
+      {
+        "method": "GET",
+        "path": "/support/admin/settings/ai/usage",
+        "pattern": "GET /support/admin/settings/ai/usage"
+      },
+      {
+        "method": "GET",
         "path": "/support/admin/settings/csat",
         "pattern": "GET /support/admin/settings/csat"
       },
@@ -6302,6 +6624,16 @@
         "method": "POST",
         "path": "/support/admin/settings/email",
         "pattern": "POST /support/admin/settings/email"
+      },
+      {
+        "method": "GET",
+        "path": "/support/admin/settings/mcp",
+        "pattern": "GET /support/admin/settings/mcp"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/mcp",
+        "pattern": "POST /support/admin/settings/mcp"
       },
       {
         "method": "GET",
@@ -6750,6 +7082,26 @@
       },
       {
         "method": "GET",
+        "path": "/support/agent/ai-assistants",
+        "pattern": "GET /support/agent/ai-assistants"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/ai-assistants/tokens",
+        "pattern": "POST /support/agent/ai-assistants/tokens"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/agent/ai-assistants/tokens/1",
+        "pattern": "DELETE /support/agent/ai-assistants/tokens/{id}"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/ai/rewrite",
+        "pattern": "POST /support/agent/ai/rewrite"
+      },
+      {
+        "method": "GET",
         "path": "/support/agent/canned-responses",
         "pattern": "GET /support/agent/canned-responses"
       },
@@ -6842,6 +7194,16 @@
         "method": "POST",
         "path": "/support/agent/tickets/1/actions/1",
         "pattern": ""
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/tickets/1/ai/suggest-reply",
+        "pattern": "POST /support/agent/tickets/{id}/ai/suggest-reply"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/tickets/1/ai/summarize",
+        "pattern": "POST /support/agent/tickets/{id}/ai/summarize"
       },
       {
         "method": "POST",
@@ -7057,6 +7419,21 @@
         "method": "GET",
         "path": "/support/api/kb/categories",
         "pattern": "GET /support/api/kb/categories"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/api/mcp",
+        "pattern": "DELETE /support/api/mcp"
+      },
+      {
+        "method": "GET",
+        "path": "/support/api/mcp",
+        "pattern": "GET /support/api/mcp"
+      },
+      {
+        "method": "POST",
+        "path": "/support/api/mcp",
+        "pattern": "POST /support/api/mcp"
       },
       {
         "method": "POST",
@@ -8089,6 +8466,56 @@
           "HEAD"
         ]
       },
+      "escalated.admin.settings.ai": {
+        "uri": "support/admin/settings/ai",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.destroy": {
+        "uri": "support/admin/settings/ai/connections/{connection}",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.store": {
+        "uri": "support/admin/settings/ai/connections",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.update": {
+        "uri": "support/admin/settings/ai/connections/{connection}",
+        "methods": [
+          "PUT"
+        ]
+      },
+      "escalated.admin.settings.ai.models": {
+        "uri": "support/admin/settings/ai/models",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.test": {
+        "uri": "support/admin/settings/ai/test",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.update": {
+        "uri": "support/admin/settings/ai",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.usage": {
+        "uri": "support/admin/settings/ai/usage",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
       "escalated.admin.settings.csat": {
         "uri": "support/admin/settings/csat",
         "methods": [
@@ -8143,6 +8570,19 @@
       },
       "escalated.admin.settings.email.update": {
         "uri": "support/admin/settings/email",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.mcp": {
+        "uri": "support/admin/settings/mcp",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.admin.settings.mcp.update": {
+        "uri": "support/admin/settings/mcp",
         "methods": [
           "POST"
         ]
@@ -8649,6 +9089,12 @@
           "HEAD"
         ]
       },
+      "escalated.agent.ai.rewrite": {
+        "uri": "support/agent/ai/rewrite",
+        "methods": [
+          "POST"
+        ]
+      },
       "escalated.agent.dashboard": {
         "uri": "support/agent",
         "methods": [
@@ -8661,6 +9107,25 @@
         "methods": [
           "GET",
           "HEAD"
+        ]
+      },
+      "escalated.agent.mcp.index": {
+        "uri": "support/agent/ai-assistants",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.agent.mcp.tokens.destroy": {
+        "uri": "support/agent/ai-assistants/tokens/{token}",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      "escalated.agent.mcp.tokens.store": {
+        "uri": "support/agent/ai-assistants/tokens",
+        "methods": [
+          "POST"
         ]
       },
       "escalated.agent.notifications.index": {
@@ -8686,6 +9151,18 @@
         "uri": "support/agent/status",
         "methods": [
           "PUT",
+          "POST"
+        ]
+      },
+      "escalated.agent.tickets.ai.suggest-reply": {
+        "uri": "support/agent/tickets/{ticket}/ai/suggest-reply",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.agent.tickets.ai.summarize": {
+        "uri": "support/agent/tickets/{ticket}/ai/summarize",
+        "methods": [
           "POST"
         ]
       },
@@ -11577,6 +12054,126 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/admin/settings/ai",
+        "handler": "handlers.(*AIAssistHandler).SettingsPage-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai",
+        "handler": "handlers.(*AIAssistHandler).UpdateSettings-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/connections",
+        "handler": "handlers.(*AIAssistHandler).StoreConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/admin/settings/ai/connections/{id}",
+        "handler": "handlers.(*AIAssistHandler).DestroyConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "PUT",
+        "pattern": "/support/admin/settings/ai/connections/{id}",
+        "handler": "handlers.(*AIAssistHandler).UpdateConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/models",
+        "handler": "handlers.(*AIAssistHandler).Models-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/test",
+        "handler": "handlers.(*AIAssistHandler).Test-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/admin/settings/ai/usage",
+        "handler": "handlers.(*AIAssistHandler).Usage-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/admin/settings/csat",
         "handler": "handlers.(*AdminHandler).CsatSettingsPage-fm",
         "middleware": [
@@ -11699,6 +12296,36 @@
         "method": "POST",
         "pattern": "/support/admin/settings/email",
         "handler": "handlers.(*AdminHandler).UpdateEmailSettings-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/admin/settings/mcp",
+        "handler": "handlers.(*MCPSettingsHandler).Index-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/mcp",
+        "handler": "handlers.(*MCPSettingsHandler).Update-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -13054,6 +13681,66 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/agent/ai-assistants",
+        "handler": "handlers.(*MCPConnectHandler).Index-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/ai-assistants/tokens",
+        "handler": "handlers.(*MCPConnectHandler).Store-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/agent/ai-assistants/tokens/{id}",
+        "handler": "handlers.(*MCPConnectHandler).Destroy-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/ai/rewrite",
+        "handler": "handlers.(*AIAssistHandler).Rewrite-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/agent/canned-responses",
         "handler": "handlers.(*CannedResponseHandler).AgentList-fm",
         "middleware": [
@@ -13341,6 +14028,36 @@
         "method": "POST",
         "pattern": "/support/agent/tickets/{id}/actions/{action}",
         "handler": "handlers.(*AgentHandler).CustomAction-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/tickets/{id}/ai/suggest-reply",
+        "handler": "handlers.(*AIAssistHandler).SuggestReply-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/tickets/{id}/ai/summarize",
+        "handler": "handlers.(*AIAssistHandler).Summarize-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -13973,6 +14690,48 @@
           "escalated-go.(*Escalated).RouteListMiddleware-fm",
           "~Inertia",
           "~kbPublicGuard"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
         ]
       },
       {
@@ -15878,6 +16637,46 @@
       },
       {
         "method": "GET",
+        "path": "/support/admin/settings/ai",
+        "pattern": "GET /support/admin/settings/ai"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai",
+        "pattern": "POST /support/admin/settings/ai"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/connections",
+        "pattern": "POST /support/admin/settings/ai/connections"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/admin/settings/ai/connections/1",
+        "pattern": "DELETE /support/admin/settings/ai/connections/{id}"
+      },
+      {
+        "method": "PUT",
+        "path": "/support/admin/settings/ai/connections/1",
+        "pattern": "PUT /support/admin/settings/ai/connections/{id}"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/models",
+        "pattern": "POST /support/admin/settings/ai/models"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/test",
+        "pattern": "POST /support/admin/settings/ai/test"
+      },
+      {
+        "method": "GET",
+        "path": "/support/admin/settings/ai/usage",
+        "pattern": "GET /support/admin/settings/ai/usage"
+      },
+      {
+        "method": "GET",
         "path": "/support/admin/settings/csat",
         "pattern": "GET /support/admin/settings/csat"
       },
@@ -15920,6 +16719,16 @@
         "method": "POST",
         "path": "/support/admin/settings/email",
         "pattern": "POST /support/admin/settings/email"
+      },
+      {
+        "method": "GET",
+        "path": "/support/admin/settings/mcp",
+        "pattern": "GET /support/admin/settings/mcp"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/mcp",
+        "pattern": "POST /support/admin/settings/mcp"
       },
       {
         "method": "GET",
@@ -16368,6 +17177,26 @@
       },
       {
         "method": "GET",
+        "path": "/support/agent/ai-assistants",
+        "pattern": "GET /support/agent/ai-assistants"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/ai-assistants/tokens",
+        "pattern": "POST /support/agent/ai-assistants/tokens"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/agent/ai-assistants/tokens/1",
+        "pattern": "DELETE /support/agent/ai-assistants/tokens/{id}"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/ai/rewrite",
+        "pattern": "POST /support/agent/ai/rewrite"
+      },
+      {
+        "method": "GET",
         "path": "/support/agent/canned-responses",
         "pattern": "GET /support/agent/canned-responses"
       },
@@ -16460,6 +17289,16 @@
         "method": "POST",
         "path": "/support/agent/tickets/1/actions/1",
         "pattern": ""
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/tickets/1/ai/suggest-reply",
+        "pattern": "POST /support/agent/tickets/{id}/ai/suggest-reply"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/tickets/1/ai/summarize",
+        "pattern": "POST /support/agent/tickets/{id}/ai/summarize"
       },
       {
         "method": "POST",
@@ -16675,6 +17514,21 @@
         "method": "GET",
         "path": "/support/api/kb/categories",
         "pattern": "GET /support/api/kb/categories"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/api/mcp",
+        "pattern": "DELETE /support/api/mcp"
+      },
+      {
+        "method": "GET",
+        "path": "/support/api/mcp",
+        "pattern": "GET /support/api/mcp"
+      },
+      {
+        "method": "POST",
+        "path": "/support/api/mcp",
+        "pattern": "POST /support/api/mcp"
       },
       {
         "method": "POST",
@@ -17752,6 +18606,56 @@
           "HEAD"
         ]
       },
+      "escalated.admin.settings.ai": {
+        "uri": "support/admin/settings/ai",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.destroy": {
+        "uri": "support/admin/settings/ai/connections/{connection}",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.store": {
+        "uri": "support/admin/settings/ai/connections",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.update": {
+        "uri": "support/admin/settings/ai/connections/{connection}",
+        "methods": [
+          "PUT"
+        ]
+      },
+      "escalated.admin.settings.ai.models": {
+        "uri": "support/admin/settings/ai/models",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.test": {
+        "uri": "support/admin/settings/ai/test",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.update": {
+        "uri": "support/admin/settings/ai",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.usage": {
+        "uri": "support/admin/settings/ai/usage",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
       "escalated.admin.settings.csat": {
         "uri": "support/admin/settings/csat",
         "methods": [
@@ -17806,6 +18710,19 @@
       },
       "escalated.admin.settings.email.update": {
         "uri": "support/admin/settings/email",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.mcp": {
+        "uri": "support/admin/settings/mcp",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.admin.settings.mcp.update": {
+        "uri": "support/admin/settings/mcp",
         "methods": [
           "POST"
         ]
@@ -18312,6 +19229,12 @@
           "HEAD"
         ]
       },
+      "escalated.agent.ai.rewrite": {
+        "uri": "support/agent/ai/rewrite",
+        "methods": [
+          "POST"
+        ]
+      },
       "escalated.agent.dashboard": {
         "uri": "support/agent",
         "methods": [
@@ -18324,6 +19247,25 @@
         "methods": [
           "GET",
           "HEAD"
+        ]
+      },
+      "escalated.agent.mcp.index": {
+        "uri": "support/agent/ai-assistants",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.agent.mcp.tokens.destroy": {
+        "uri": "support/agent/ai-assistants/tokens/{token}",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      "escalated.agent.mcp.tokens.store": {
+        "uri": "support/agent/ai-assistants/tokens",
+        "methods": [
+          "POST"
         ]
       },
       "escalated.agent.notifications.index": {
@@ -18349,6 +19291,18 @@
         "uri": "support/agent/status",
         "methods": [
           "PUT",
+          "POST"
+        ]
+      },
+      "escalated.agent.tickets.ai.suggest-reply": {
+        "uri": "support/agent/tickets/{ticket}/ai/suggest-reply",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.agent.tickets.ai.summarize": {
+        "uri": "support/agent/tickets/{ticket}/ai/summarize",
+        "methods": [
           "POST"
         ]
       },
@@ -20850,6 +21804,126 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/admin/settings/ai",
+        "handler": "handlers.(*AIAssistHandler).SettingsPage-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai",
+        "handler": "handlers.(*AIAssistHandler).UpdateSettings-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/connections",
+        "handler": "handlers.(*AIAssistHandler).StoreConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/admin/settings/ai/connections/{id}",
+        "handler": "handlers.(*AIAssistHandler).DestroyConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "PUT",
+        "pattern": "/support/admin/settings/ai/connections/{id}",
+        "handler": "handlers.(*AIAssistHandler).UpdateConnection-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/models",
+        "handler": "handlers.(*AIAssistHandler).Models-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/ai/test",
+        "handler": "handlers.(*AIAssistHandler).Test-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/admin/settings/ai/usage",
+        "handler": "handlers.(*AIAssistHandler).Usage-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/admin/settings/csat",
         "handler": "handlers.(*AdminHandler).CsatSettingsPage-fm",
         "middleware": [
@@ -20972,6 +22046,36 @@
         "method": "POST",
         "pattern": "/support/admin/settings/email",
         "handler": "handlers.(*AdminHandler).UpdateEmailSettings-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/admin/settings/mcp",
+        "handler": "handlers.(*MCPSettingsHandler).Index-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/admin/settings/mcp",
+        "handler": "handlers.(*MCPSettingsHandler).Update-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -22327,6 +23431,66 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/agent/ai-assistants",
+        "handler": "handlers.(*MCPConnectHandler).Index-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/ai-assistants/tokens",
+        "handler": "handlers.(*MCPConnectHandler).Store-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/agent/ai-assistants/tokens/{id}",
+        "handler": "handlers.(*MCPConnectHandler).Destroy-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/ai/rewrite",
+        "handler": "handlers.(*AIAssistHandler).Rewrite-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/agent/canned-responses",
         "handler": "handlers.(*CannedResponseHandler).AgentList-fm",
         "middleware": [
@@ -22614,6 +23778,36 @@
         "method": "POST",
         "pattern": "/support/agent/tickets/{id}/actions/{action}",
         "handler": "handlers.(*AgentHandler).CustomAction-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/tickets/{id}/ai/suggest-reply",
+        "handler": "handlers.(*AIAssistHandler).SuggestReply-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgent"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/agent/tickets/{id}/ai/summarize",
+        "handler": "handlers.(*AIAssistHandler).Summarize-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -23246,6 +24440,48 @@
           "escalated-go.(*Escalated).RouteListMiddleware-fm",
           "~Inertia",
           "~kbPublicGuard"
+        ]
+      },
+      {
+        "method": "DELETE",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/api/mcp",
+        "handler": "handlers.(*MCPHandler).ServeHTTP-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia"
         ]
       },
       {
@@ -25037,6 +26273,46 @@
       },
       {
         "method": "GET",
+        "path": "/support/admin/settings/ai",
+        "pattern": "GET /support/admin/settings/ai"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai",
+        "pattern": "POST /support/admin/settings/ai"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/connections",
+        "pattern": "POST /support/admin/settings/ai/connections"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/admin/settings/ai/connections/1",
+        "pattern": "DELETE /support/admin/settings/ai/connections/{id}"
+      },
+      {
+        "method": "PUT",
+        "path": "/support/admin/settings/ai/connections/1",
+        "pattern": "PUT /support/admin/settings/ai/connections/{id}"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/models",
+        "pattern": "POST /support/admin/settings/ai/models"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/ai/test",
+        "pattern": "POST /support/admin/settings/ai/test"
+      },
+      {
+        "method": "GET",
+        "path": "/support/admin/settings/ai/usage",
+        "pattern": "GET /support/admin/settings/ai/usage"
+      },
+      {
+        "method": "GET",
         "path": "/support/admin/settings/csat",
         "pattern": "GET /support/admin/settings/csat"
       },
@@ -25079,6 +26355,16 @@
         "method": "POST",
         "path": "/support/admin/settings/email",
         "pattern": "POST /support/admin/settings/email"
+      },
+      {
+        "method": "GET",
+        "path": "/support/admin/settings/mcp",
+        "pattern": "GET /support/admin/settings/mcp"
+      },
+      {
+        "method": "POST",
+        "path": "/support/admin/settings/mcp",
+        "pattern": "POST /support/admin/settings/mcp"
       },
       {
         "method": "GET",
@@ -25527,6 +26813,26 @@
       },
       {
         "method": "GET",
+        "path": "/support/agent/ai-assistants",
+        "pattern": "GET /support/agent/ai-assistants"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/ai-assistants/tokens",
+        "pattern": "POST /support/agent/ai-assistants/tokens"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/agent/ai-assistants/tokens/1",
+        "pattern": "DELETE /support/agent/ai-assistants/tokens/{id}"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/ai/rewrite",
+        "pattern": "POST /support/agent/ai/rewrite"
+      },
+      {
+        "method": "GET",
         "path": "/support/agent/canned-responses",
         "pattern": "GET /support/agent/canned-responses"
       },
@@ -25619,6 +26925,16 @@
         "method": "POST",
         "path": "/support/agent/tickets/1/actions/1",
         "pattern": ""
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/tickets/1/ai/suggest-reply",
+        "pattern": "POST /support/agent/tickets/{id}/ai/suggest-reply"
+      },
+      {
+        "method": "POST",
+        "path": "/support/agent/tickets/1/ai/summarize",
+        "pattern": "POST /support/agent/tickets/{id}/ai/summarize"
       },
       {
         "method": "POST",
@@ -25834,6 +27150,21 @@
         "method": "GET",
         "path": "/support/api/kb/categories",
         "pattern": "GET /support/api/kb/categories"
+      },
+      {
+        "method": "DELETE",
+        "path": "/support/api/mcp",
+        "pattern": "DELETE /support/api/mcp"
+      },
+      {
+        "method": "GET",
+        "path": "/support/api/mcp",
+        "pattern": "GET /support/api/mcp"
+      },
+      {
+        "method": "POST",
+        "path": "/support/api/mcp",
+        "pattern": "POST /support/api/mcp"
       },
       {
         "method": "POST",
@@ -26956,6 +28287,56 @@
           "HEAD"
         ]
       },
+      "escalated.admin.settings.ai": {
+        "uri": "support/admin/settings/ai",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.destroy": {
+        "uri": "support/admin/settings/ai/connections/{connection}",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.store": {
+        "uri": "support/admin/settings/ai/connections",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.connections.update": {
+        "uri": "support/admin/settings/ai/connections/{connection}",
+        "methods": [
+          "PUT"
+        ]
+      },
+      "escalated.admin.settings.ai.models": {
+        "uri": "support/admin/settings/ai/models",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.test": {
+        "uri": "support/admin/settings/ai/test",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.update": {
+        "uri": "support/admin/settings/ai",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.ai.usage": {
+        "uri": "support/admin/settings/ai/usage",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
       "escalated.admin.settings.csat": {
         "uri": "support/admin/settings/csat",
         "methods": [
@@ -27010,6 +28391,19 @@
       },
       "escalated.admin.settings.email.update": {
         "uri": "support/admin/settings/email",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.admin.settings.mcp": {
+        "uri": "support/admin/settings/mcp",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.admin.settings.mcp.update": {
+        "uri": "support/admin/settings/mcp",
         "methods": [
           "POST"
         ]
@@ -27516,6 +28910,12 @@
           "HEAD"
         ]
       },
+      "escalated.agent.ai.rewrite": {
+        "uri": "support/agent/ai/rewrite",
+        "methods": [
+          "POST"
+        ]
+      },
       "escalated.agent.dashboard": {
         "uri": "support/agent",
         "methods": [
@@ -27528,6 +28928,25 @@
         "methods": [
           "GET",
           "HEAD"
+        ]
+      },
+      "escalated.agent.mcp.index": {
+        "uri": "support/agent/ai-assistants",
+        "methods": [
+          "GET",
+          "HEAD"
+        ]
+      },
+      "escalated.agent.mcp.tokens.destroy": {
+        "uri": "support/agent/ai-assistants/tokens/{token}",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      "escalated.agent.mcp.tokens.store": {
+        "uri": "support/agent/ai-assistants/tokens",
+        "methods": [
+          "POST"
         ]
       },
       "escalated.agent.notifications.index": {
@@ -27553,6 +28972,18 @@
         "uri": "support/agent/status",
         "methods": [
           "PUT",
+          "POST"
+        ]
+      },
+      "escalated.agent.tickets.ai.suggest-reply": {
+        "uri": "support/agent/tickets/{ticket}/ai/suggest-reply",
+        "methods": [
+          "POST"
+        ]
+      },
+      "escalated.agent.tickets.ai.summarize": {
+        "uri": "support/agent/tickets/{ticket}/ai/summarize",
+        "methods": [
           "POST"
         ]
       },

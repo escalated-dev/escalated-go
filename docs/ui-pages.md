@@ -126,6 +126,7 @@ kept in `testdata/frontend-route-names.txt`, taken from the frontend.
 | `Agent/Dashboard` | `GET /agent/` |
 | `Agent/TicketIndex` | `GET /agent/tickets` |
 | `Agent/TicketShow` | `GET /agent/tickets/{reference}` |
+| `Agent/ConnectAiAssistant` | `GET /agent/ai-assistants` (404 while MCP is off, docs/mcp.md) |
 | `Customer/Index` | `GET /tickets` |
 | `Customer/Create` | `GET /tickets/create` |
 | `Customer/Show` | `GET /tickets/{reference}` |
@@ -147,10 +148,12 @@ kept in `testdata/frontend-route-names.txt`, taken from the frontend.
 | `Admin/Capacity/Index` | `GET /admin/capacity` |
 | `Admin/Settings` | `GET /admin/settings` (and `POST`): `knowledge_base_enabled`, `knowledge_base_public` and `widget_allowed_origins` only, listed in `supported_settings`; the page hides its other controls, which Config sets here |
 | `Admin/Settings/PublicTickets` | `GET /admin/settings/public-tickets` |
+| `Admin/Settings/AiAssist` | `GET /admin/settings/ai` (see [AI assist](ai-assist.md)) |
 | `Admin/Settings/CsatSettings` | `GET /admin/settings/csat` (and `POST`) |
 | `Admin/Settings/DataRetention` | `GET /admin/settings/data-retention` (and `POST`) |
 | `Admin/Settings/DatabaseConnection` | `GET /admin/settings/database` (and `POST`, `POST /database/test`) |
 | `Admin/Settings/EmailSettings` | `GET /admin/settings/email` (and `POST`) |
+| `Admin/Settings/Mcp` | `GET /admin/settings/mcp` (and `POST`) |
 | `Admin/Users/Index` | `GET /admin/users` (needs `Config.UserDirectory`) |
 | `Admin/Macros/Index` | `GET /admin/macros` |
 | `Admin/CannedResponses/Index` | `GET /admin/canned-responses` |

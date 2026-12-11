@@ -64,6 +64,12 @@ func upgradeTicketAccess(db *sql.DB, prefix string, postgres bool, userCol strin
 		// the last customer activity. Existing tickets get NULL, so none turn
 		// unread on upgrade.
 		{"tickets", "last_customer_activity_at", timestamp},
+		// The MCP server (docs/mcp.md): an API token's kind ("mcp" for the
+		// tokens agents make to connect an AI assistant; NULL for every
+		// existing token), and a reply's metadata ({"source":"mcp"} on the
+		// replies and notes an assistant writes; NULL for existing replies).
+		{"api_tokens", "kind", "VARCHAR(32)"},
+		{"replies", "metadata", "TEXT"},
 	}
 	for _, column := range columns {
 		exists := false

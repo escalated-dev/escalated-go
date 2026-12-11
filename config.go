@@ -284,6 +284,12 @@ type Config struct {
 	// issued or used.
 	APITokenOwner handlers.APITokenOwnerFunc
 
+	// MCP configures the MCP server agents connect their AI assistants to
+	// ({RoutePrefix}/api/mcp). It is off until an admin turns it on under
+	// Admin > Settings > MCP, and does not need APITokensEnabled. See
+	// docs/mcp.md.
+	MCP MCPConfig
+
 	// GuestRateLimit caps the unauthenticated guest endpoints per client IP:
 	// ticket submissions (POST /api/guest/tickets) at 5 a minute and guest
 	// replies at 10 a minute by default, answering 429 with Retry-After. The
@@ -380,6 +386,12 @@ type Config struct {
 	// notifications, customer presence and the notification broadcaster. See
 	// docs/agent-panel.md.
 	AgentPanel AgentPanelConfig
+
+	// AI configures AI assist for agents: Suggest reply, Summarize and
+	// Rewrite, sent to a provider connection an admin adds under Admin >
+	// Settings > AI assist. Off until an admin turns it on. See
+	// docs/ai-assist.md.
+	AI AIConfig
 
 	// UserKeyType is the kind of key the host's users have, which sets the
 	// column type of every host user id when Migrate creates the tables:
