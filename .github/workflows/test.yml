@@ -18,10 +18,11 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26"
-          # Scan with the newest 1.26 patch release, not the runner's cached
-          # one: a standard-library fix is otherwise reported until the image
-          # catches up.
+          go-version: "1.27"
+          # Scan with the newest patch release, not the runner's cached one: a
+          # standard-library fix is otherwise reported until the image catches
+          # up. Go 1.27, because GO-2026-7038 (encoding/json) is fixed only in
+          # go1.27.5 and has no 1.26 backport. The tests still run on 1.26.
           check-latest: true
 
       - name: Verify module checksums
