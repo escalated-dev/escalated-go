@@ -42,6 +42,7 @@ import (
 	"github.com/escalated-dev/escalated-go/plugins"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
+	"github.com/escalated-dev/escalated-go/services/ai"
 	"github.com/escalated-dev/escalated-go/services/newsletter"
 	"github.com/escalated-dev/escalated-go/store"
 )
@@ -82,6 +83,9 @@ type Escalated struct {
 
 	agentPanelOnce sync.Once
 	agentPanel     *services.AgentPanel
+
+	aiOnce   sync.Once
+	aiAssist *ai.Assist
 
 	// setupProblems are what SetupCheck reports, found in the Config New
 	// was given.

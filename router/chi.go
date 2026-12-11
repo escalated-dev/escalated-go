@@ -249,6 +249,7 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 		// (docs/access-control.md).
 		ssoH := newSSOHandler(esc)
 		mcpPages := newMCPPages(esc)
+		aiH := newAIAssistHandler(esc)
 		r.Group(func(r chi.Router) {
 			r.Use(access.RequireFeature(esc.Features.SSO))
 			mountSSO(r, ssoH)
@@ -366,6 +367,9 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 
 				// Canned responses visible to this agent (shared + own).
 				r.Get("/canned-responses", cannedH.AgentList)
+
+				// AI assist (docs/ai-assist.md), 404 while it is off.
+				mountAIAssistAgent(chiGroup{r: r}, aiH)
 
 				// Live chat console: {id} is the chat ticket's id.
 				r.Get("/chat/sessions", chatH.ListSessions)
@@ -636,6 +640,8 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 				r.Post("/settings/email", adminH.UpdateEmailSettings)
 				r.Get("/settings/widget", adminH.GetWidgetSettings)
 				r.Put("/settings/widget", adminH.UpdateWidgetSettings)
+				// Admin > Settings > AI assist (docs/ai-assist.md).
+				mountAIAssistSettings(chiGroup{r: r}, aiH)
 
 				// Users (host User table: list + grant/revoke admin/agent).
 				// Audit log of admin changes (Laravel AuditLogController).

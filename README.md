@@ -186,7 +186,7 @@ Call `esc.Close()` on shutdown: it stops all of these runners and the plugin run
 - [Custom actions, stores, statuses and translations](docs/customization.md) · [UI pages](docs/ui-pages.md)
 - [Access control](docs/access-control.md) · [API tokens](docs/api-tokens.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
 - [Notification emails](docs/notification-emails.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Guest access](docs/guest-access.md)
-- [Agent panel](docs/agent-panel.md) · [Embedding the admin](docs/embedding-admin.md) · [Connect an AI assistant (MCP)](docs/mcp.md)
+- [Agent panel](docs/agent-panel.md) · [Embedding the admin](docs/embedding-admin.md) · [AI assist](docs/ai-assist.md) · [Connect an AI assistant (MCP)](docs/mcp.md)
 - [Plugins](docs/plugins.md) · [Newsletters](docs/newsletters.md)
 
 Escalated is also available for [Laravel](https://github.com/escalated-dev/escalated-laravel), [Rails](https://github.com/escalated-dev/escalated-rails), [Django](https://github.com/escalated-dev/escalated-django), [NestJS](https://github.com/escalated-dev/escalated-nestjs), [AdonisJS](https://github.com/escalated-dev/escalated-adonis), [Symfony](https://github.com/escalated-dev/escalated-symfony), [Phoenix](https://github.com/escalated-dev/escalated-phoenix), [.NET](https://github.com/escalated-dev/escalated-dotnet), [Spring](https://github.com/escalated-dev/escalated-spring), [WordPress](https://github.com/escalated-dev/escalated-wordpress) and [Filament](https://github.com/escalated-dev/escalated-filament). The UI lives in [escalated](https://github.com/escalated-dev/escalated).

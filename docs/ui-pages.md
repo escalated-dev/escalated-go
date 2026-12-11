@@ -148,6 +148,7 @@ kept in `testdata/frontend-route-names.txt`, taken from the frontend.
 | `Admin/Capacity/Index` | `GET /admin/capacity` |
 | `Admin/Settings` | `GET /admin/settings` (and `POST`): `knowledge_base_enabled`, `knowledge_base_public` and `widget_allowed_origins` only, listed in `supported_settings`; the page hides its other controls, which Config sets here |
 | `Admin/Settings/PublicTickets` | `GET /admin/settings/public-tickets` |
+| `Admin/Settings/AiAssist` | `GET /admin/settings/ai` (see [AI assist](ai-assist.md)) |
 | `Admin/Settings/CsatSettings` | `GET /admin/settings/csat` (and `POST`) |
 | `Admin/Settings/DataRetention` | `GET /admin/settings/data-retention` (and `POST`) |
 | `Admin/Settings/DatabaseConnection` | `GET /admin/settings/database` (and `POST`, `POST /database/test`) |

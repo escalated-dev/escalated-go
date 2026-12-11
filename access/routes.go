@@ -98,6 +98,11 @@ var RoutePermissions = func() []RouteEntry {
 		{"POST", agt + "/tickets/*/{read,unread}", view},
 		{"PUT|POST", agt + "/status", nil},
 		{"GET", agt + "/kb/search", []string{"kb.view"}},
+		// AI assist: any agent who can see the ticket (docs/ai-assist.md).
+		// Admin > Settings > AI assist falls under the settings entries:
+		// the page and usage read, everything else manages.
+		{"POST", agt + "/tickets/*/ai/{suggest-reply,summarize}", view},
+		{"POST", agt + "/ai/rewrite", view},
 		{"GET", agt + "/notifications", nil},
 		{"POST", agt + "/notifications/read-all", nil},
 		{"POST", agt + "/notifications/*/read", nil},
