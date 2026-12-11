@@ -201,6 +201,15 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 				r.Get("/tags", apiH.ListTags)
 			})
 
+			// The MCP server (docs/mcp.md). Escalated.APITokenMiddleware
+			// guards it: 404 while MCP is off, then the token, origin and
+			// rate limit checks.
+			if mcpH := esc.MCPHandler(ticketSvc); mcpH != nil {
+				r.Post("/mcp", mcpH.ServeHTTP)
+				r.Get("/mcp", mcpH.ServeHTTP)
+				r.Delete("/mcp", mcpH.ServeHTTP)
+			}
+
 			// Authentication — delegated to host-app callbacks (handlers.APIAuth).
 			r.Post("/auth/login", authH.Login)
 			r.Post("/auth/register", authH.Register)
@@ -239,6 +248,7 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 		// Single sign-on (escalated.sso.*), 404 while SSO is off
 		// (docs/access-control.md).
 		ssoH := newSSOHandler(esc)
+		mcpPages := newMCPPages(esc)
 		aiH := newAIAssistHandler(esc)
 		r.Group(func(r chi.Router) {
 			r.Use(access.RequireFeature(esc.Features.SSO))
@@ -339,6 +349,8 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 				r.Put("/status", panelH.Status)
 				r.Post("/status", panelH.Status)
 				r.Get("/kb/search", panelH.KBSearch)
+				// Connect an AI assistant (MCP); 404 while MCP is off.
+				mountMCPAgent(chiGroup{r: r}, mcpPages)
 				r.Get("/notifications", panelH.Notifications)
 				r.Post("/notifications/read-all", panelH.ReadAllNotifications)
 				r.Post("/notifications/{id}/read", panelH.ReadNotification)
@@ -616,6 +628,7 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 				// The Settings sub-pages (escalated.admin.settings.*).
 				r.Get("/settings", adminH.SettingsPage)
 				r.Post("/settings", adminH.UpdateSettings)
+				mountMCPSettings(chiGroup{r: r}, mcpPages)
 				r.Get("/settings/csat", adminH.CsatSettingsPage)
 				r.Post("/settings/csat", adminH.UpdateCsatSettings)
 				r.Get("/settings/data-retention", adminH.DataRetentionPage)

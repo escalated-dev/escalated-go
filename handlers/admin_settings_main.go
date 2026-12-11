@@ -64,6 +64,8 @@ func (h *AdminHandler) settingsPage(w http.ResponseWriter, r *http.Request, errs
 	props := map[string]any{
 		"settings":           settings,
 		"supported_settings": h.supportedSettings(),
+		// Settings that have a page of their own, linked from this one.
+		"setting_pages": h.settingPages(),
 	}
 	if h.Scheduler != nil {
 		props["scheduler"] = h.Scheduler(r.Context())
@@ -119,4 +121,15 @@ func (h *AdminHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.settingsSaved(w, r, "/settings", func() (any, error) { return h.mainSettings(r.Context()) })
+}
+
+// settingPages are the settings pages of their own the main settings page
+// links to: {key, label, description, url}.
+func (h *AdminHandler) settingPages() []map[string]any {
+	return []map[string]any{{
+		"key":         "mcp",
+		"label":       "MCP server",
+		"description": "Let agents connect AI assistants such as Claude, Cursor or VS Code to work tickets as themselves.",
+		"url":         mcpPrefix(h.RoutePrefix) + "/admin/settings/mcp",
+	}}
 }

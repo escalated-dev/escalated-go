@@ -221,6 +221,9 @@ func (s *PostgresStore) ListTickets(ctx context.Context, f models.TicketFilters)
 	if f.Unassigned {
 		where = append(where, "assigned_to IS NULL")
 	}
+	if f.ExcludeSnoozed {
+		where = append(where, fmt.Sprintf("status <> %d", models.StatusSnoozed))
+	}
 	if f.SLABreached != nil && *f.SLABreached {
 		where = append(where, "sla_breached = TRUE")
 	}

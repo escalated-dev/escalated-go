@@ -78,6 +78,9 @@ type Escalated struct {
 	importsOnce sync.Once
 	imports     *services.ImportService
 
+	mcpOnce    sync.Once
+	mcpLimiter handlers.MCPRateLimitStore
+
 	agentPanelOnce sync.Once
 	agentPanel     *services.AgentPanel
 
@@ -499,33 +502,46 @@ func (e *Escalated) APITokens() *services.APITokenService {
 
 // APITokenMiddleware authenticates the REST API's agent routes
 // ({RoutePrefix}/api/tickets, /api/departments and /api/tags) with API tokens
-// when Config.APITokensEnabled is set, and does nothing otherwise. The routers
-// mount it ahead of TicketAccessMiddleware, so ticket visibility is the token
-// owner's.
+// when Config.APITokensEnabled is set, and the MCP endpoint
+// ({RoutePrefix}/api/mcp, docs/mcp.md) whether or not it is; every other
+// request passes through untouched. The routers mount it ahead of
+// TicketAccessMiddleware, so ticket visibility is the token owner's.
 func (e *Escalated) APITokenMiddleware(next http.Handler) http.Handler {
-	if !e.Config.APITokensEnabled || e.Config.DB == nil {
+	if e.Config.DB == nil {
 		return next
 	}
-	api := strings.TrimRight(e.Config.RoutePrefix, "/") + "/api/"
-	auth := &handlers.APITokenAuth{
-		Tokens:    e.APITokens(),
-		Owner:     e.Config.APITokenOwner,
-		HostAgent: e.Config.AgentCheck,
-		HostAdmin: e.Config.AdminCheck,
-		Applies: func(path string) bool {
-			rest, ok := strings.CutPrefix(path, api)
-			if !ok {
-				return false
-			}
-			for _, root := range []string{"tickets", "departments", "tags"} {
-				if rest == root || strings.HasPrefix(rest, root+"/") {
-					return true
+	rest := next
+	if e.Config.APITokensEnabled {
+		api := strings.TrimRight(e.Config.RoutePrefix, "/") + "/api/"
+		auth := &handlers.APITokenAuth{
+			Tokens:    e.APITokens(),
+			Owner:     e.Config.APITokenOwner,
+			HostAgent: e.Config.AgentCheck,
+			HostAdmin: e.Config.AdminCheck,
+			Applies: func(path string) bool {
+				rest, ok := strings.CutPrefix(path, api)
+				if !ok {
+					return false
 				}
-			}
-			return false
-		},
+				for _, root := range []string{"tickets", "departments", "tags"} {
+					if rest == root || strings.HasPrefix(rest, root+"/") {
+						return true
+					}
+				}
+				return false
+			},
+		}
+		rest = auth.Middleware(next)
 	}
-	return auth.Middleware(next)
+	endpoint := e.mcpPath()
+	mcp := e.mcpGuard().Middleware(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == endpoint {
+			mcp.ServeHTTP(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	})
 }
 
 // TicketAccessMiddleware scopes all package query paths after host authentication.
@@ -830,7 +846,7 @@ func (e *Escalated) AccessMiddleware(next http.Handler) http.Handler {
 			return status, ok && err == nil
 		},
 	}
-	return e.AccessSharer().Middleware(e.agentPanelShare(e.TwoFactorGate().Middleware(enforcer.Middleware(next))))
+	return e.AccessSharer().Middleware(e.agentPanelShare(e.mcpShare(e.TwoFactorGate().Middleware(enforcer.Middleware(next)))))
 }
 
 // AccessSharer is what AccessMiddleware shares with the pages; Allows

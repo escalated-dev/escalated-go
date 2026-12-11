@@ -93,6 +93,10 @@ type APITokenAuth struct {
 	HostAdmin func(r *http.Request) bool
 	// Applies reports whether a request path is one tokens authenticate.
 	Applies func(path string) bool
+	// MCPEndpoint marks the MCP endpoint's check (docs/mcp.md). Everywhere
+	// else a token of kind models.APITokenKindMCP is refused with 403, so an
+	// AI assistant cannot use one to get around the admin's MCP settings.
+	MCPEndpoint bool
 }
 
 // Middleware wraps next.
@@ -120,6 +124,10 @@ func (a *APITokenAuth) Middleware(next http.Handler) http.Handler {
 		if token.IsExpired(time.Now()) {
 			log.Printf("escalated: API authentication failed: expired token %d", token.ID)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"message": "Token has expired."})
+			return
+		}
+		if token.Kind == models.APITokenKindMCP && !a.MCPEndpoint {
+			writeJSON(w, http.StatusForbidden, map[string]any{"message": "This token only works with the MCP endpoint."})
 			return
 		}
 		if !token.HasAbility(models.APITokenAbilityAgent) {
@@ -436,6 +444,7 @@ func (h *APITokenHandler) row(r *http.Request, t *models.APIToken, known map[str
 		"user_name":    nullable(name),
 		"user_email":   nullable(email),
 		"abilities":    t.Abilities,
+		"kind":         nullable(t.Kind),
 		"last_used_at": isoTime(t.LastUsedAt),
 		"last_used_ip": t.LastUsedIP,
 		"expires_at":   isoTime(t.ExpiresAt),

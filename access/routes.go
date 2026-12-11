@@ -76,6 +76,11 @@ var RoutePermissions = func() []RouteEntry {
 		// ---- Personal: two-factor enrolment, open to every staff user -----
 		{"*", EnrolmentPath, nil},
 		{"*", EnrolmentPath + "/**", nil},
+		// ---- MCP (docs/mcp.md): the agent's own AI assistant connections,
+		// and the endpoint, where each tool checks the permission it needs.
+		{"*", agt + "/ai-assistants", nil},
+		{"*", agt + "/ai-assistants/**", nil},
+		{"*", "/api/mcp", nil},
 
 		// ---- Tickets (admin and agent panels, staff API) ------------------
 		{"GET", agt, view},

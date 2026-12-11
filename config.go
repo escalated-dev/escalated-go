@@ -269,6 +269,12 @@ type Config struct {
 	// issued or used.
 	APITokenOwner handlers.APITokenOwnerFunc
 
+	// MCP configures the MCP server agents connect their AI assistants to
+	// ({RoutePrefix}/api/mcp). It is off until an admin turns it on under
+	// Admin > Settings > MCP, and does not need APITokensEnabled. See
+	// docs/mcp.md.
+	MCP MCPConfig
+
 	// GuestRateLimit caps the unauthenticated guest endpoints per client IP:
 	// ticket submissions (POST /api/guest/tickets) at 5 a minute and guest
 	// replies at 10 a minute by default, answering 429 with Retry-After. The
