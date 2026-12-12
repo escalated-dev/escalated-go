@@ -179,6 +179,11 @@ func SenderAuthenticationFromHeaders(ordered []HeaderField) *SenderAuthenticatio
 // one), or SPF and DKIM both passed with domains aligned to the From domain
 // (equal, or a subdomain of it).
 func EvaluateSenderAuthentication(a *SenderAuthentication, fromDomain string, trustedAuthservIDs []string) AuthResult {
+	if a != nil && a.Source == AuthSourceSES && a.SPF == "" && a.DKIM == "" && a.DMARC == "" {
+		// An SES notification without receipt verdicts: the receipt rule
+		// does not check senders.
+		return AuthNotConfigured
+	}
 	if a == nil || a.Source != AuthSourceSES {
 		if len(trustedAuthservIDs) == 0 {
 			return AuthNotConfigured
