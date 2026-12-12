@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	escalated "github.com/escalated-dev/escalated-go"
+	"github.com/escalated-dev/escalated-go/handlers"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/internal/testdb"
 	"github.com/escalated-dev/escalated-go/models"
@@ -122,6 +123,56 @@ func expectSent(t *testing.T, step string, got []string, want ...string) {
 	sort.Strings(want)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("%s:\n got  %q\n want %q", step, got, want)
+	}
+}
+
+type notifyAgents struct{}
+
+func (notifyAgents) ListAgentsForSkillForm(context.Context) ([]handlers.SkillFormAgent, error) {
+	return []handlers.SkillFormAgent{
+		{ID: 2, Name: "Agent Two", Email: "agent@example.com"},
+		{ID: 3, Name: "Watcher", Email: "watcher@example.com"},
+	}, nil
+}
+
+// An internal note reaches no mailbox by any path: not the requester, not
+// the assignee or a follower, not an agent it @mentions (that is an in-app
+// notification only), and not while agent replies by email are on.
+func TestInternalNotesAreNeverEmailed(t *testing.T) {
+	for _, mount := range []string{"chi", "stdlib"} {
+		t.Run(mount, func(t *testing.T) {
+			f := newNotifyFixture(t, mount, func(cfg *escalated.Config) {
+				cfg.SkillAgentDirectory = notifyAgents{}
+				cfg.Notifications.InboundSecret = "inbound-secret"
+				cfg.Notifications.Replies.AgentRepliesEnabled = true
+			})
+			seen := 0
+			out := f.do(t, "7", http.MethodPost, "/tickets", map[string]any{"subject": "Printer", "description": "It is on fire"})
+			id := int64(out["ticket"].(map[string]any)["id"].(float64))
+			if err := models.AddFollower(f.esc.Config.DB, id, "3"); err != nil {
+				t.Fatal(err)
+			}
+			f.do(t, "1", http.MethodPost, fmt.Sprintf("/agent/tickets/%d/assign", id), map[string]any{"agent_id": "2"})
+			f.take(&seen)
+
+			f.do(t, "1", http.MethodPost, fmt.Sprintf("/agent/tickets/%d/replies", id),
+				map[string]any{"body": "secret-note @{Agent Two} @Watcher", "is_internal": true})
+			got, mails := f.take(&seen)
+			expectSent(t, "internal note", got)
+			for _, m := range mails {
+				if strings.Contains(m.Text+m.HTML, "secret-note") {
+					t.Errorf("note text mailed to %s", m.To)
+				}
+			}
+			var mentions int
+			db := f.esc.Config.DB
+			if err := db.QueryRow(sqldialect.Rebind(db, `SELECT COUNT(*) FROM escalated_notifications WHERE type = ?`), "mention").Scan(&mentions); err != nil {
+				t.Fatal(err)
+			}
+			if mentions != 2 {
+				t.Errorf("in-app mention notifications = %d, want 2", mentions)
+			}
+		})
 	}
 }
 

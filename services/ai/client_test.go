@@ -267,6 +267,27 @@ func TestModelIDsSortNaturally(t *testing.T) {
 	}
 }
 
+// Every spelling a model could read as the fence's own tag is neutralised:
+// whitespace before or after the slash or the bracket, and any case.
+func TestFenceCatchesSpacedTags(t *testing.T) {
+	for in, want := range map[string]string{
+		"</ticket>":      "[/ticket>",
+		"< /ticket>":     "[/ticket>",
+		"<  /  ticket>":  "[/ticket>",
+		"</ ticket>":     "[/ticket>",
+		"<  ticket>":     "[ticket>",
+		"<\t/\nTICKET>":  "[/TICKET>",
+		"< / Draft >":    "[/Draft >",
+		"<draft>":        "[draft>",
+		"< tickets>":     "< tickets>",
+		"a < b / ticket": "a < b / ticket",
+	} {
+		if got := Fence(in); got != want {
+			t.Errorf("Fence(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestPlainAndFence(t *testing.T) {
 	if got := Plain("<p>I cannot log in.<br>Please   help.</p><div>Thanks &amp; bye</div>\n\n\n\nx"); got != "I cannot log in.\nPlease help.\nThanks & bye\n\nx" {
 		t.Fatalf("Plain = %q", got)

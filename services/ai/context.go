@@ -335,7 +335,7 @@ var (
 	spaceRun    = regexp.MustCompile(`[ \t]+`)
 	lineSpaces  = regexp.MustCompile(` *\n *`)
 	blankLines  = regexp.MustCompile(`\n{3,}`)
-	fenceTagsRe = regexp.MustCompile(`(?i)<(/?)\s*(ticket|draft)\b`)
+	fenceTagsRe = regexp.MustCompile(`(?i)<\s*(/?)\s*(ticket|draft)\b`)
 )
 
 // Plain turns HTML into plain text: block ends become line breaks, tags go,
