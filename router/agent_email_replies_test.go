@@ -1,15 +1,19 @@
 package router_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	escalated "github.com/escalated-dev/escalated-go"
+	"github.com/escalated-dev/escalated-go/handlers"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
@@ -270,6 +274,50 @@ func TestAgentEmailReplyReachesTheCustomer(t *testing.T) {
 	}
 	if got, _ := f.take(&seen); len(got) != 0 {
 		t.Errorf("a note emailed %v", got)
+	}
+}
+
+// jsonMessageParser reads an email.InboundMessage straight from JSON, so a
+// test can post any message through the inbound webhook handler.
+type jsonMessageParser struct{}
+
+func (jsonMessageParser) Name() string { return "test" }
+
+func (jsonMessageParser) Parse(raw interface{}) (email.InboundMessage, error) {
+	var m email.InboundMessage
+	err := json.Unmarshal(raw.([]byte), &m)
+	return m, err
+}
+
+// A provider that retries delivers the same message (same Message-ID) again.
+// Each redelivery answers 200 like the first, whether the message opened a
+// ticket, was a reply, was a rejected agent reply or an ignored automatic
+// reply, so the provider stops retrying. There is no inbound table here to
+// collide on.
+func TestInboundRedeliveryNeverAnswers500(t *testing.T) {
+	f := newReplyFixture(t, func(c *escalated.Config) { c.Notifications.Replies.AgentRepliesEnabled = true })
+	out := f.do(t, "7", http.MethodPost, "/tickets", map[string]any{"subject": "Printer", "description": "It is on fire"})
+	id := int64(out["ticket"].(map[string]any)["id"].(float64))
+	forged := fmt.Sprintf("reply+%d.a2.0000000000000000@support.example.com", id)
+	valid, _ := email.BuildAgentReplyTo(id, "2", replySecret, "support.example.com")
+	h := handlers.NewInboundEmailHandler(f.esc.InboundEmailService(inboundTickets{f.esc.NewTicketService()}), replySecret, jsonMessageParser{})
+
+	for name, m := range map[string]email.InboundMessage{
+		"new ticket":      {FromEmail: "new@example.com", ToEmail: "support@support.example.com", Subject: "Hello", BodyText: "Hi", MessageID: "<new-1@mail.test>"},
+		"requester reply": {FromEmail: "customer@example.com", ToEmail: services.BuildSignedReplyTo(id, replySecret, "support.example.com"), Subject: "Re", BodyText: "More", MessageID: "<reply-1@mail.test>"},
+		"rejected":        {FromEmail: "agent@example.com", ToEmail: forged, BodyText: "Hi", MessageID: "<forged-1@mail.test>"},
+		"ignored":         {FromEmail: "agent@example.com", ToEmail: valid, BodyText: "Away", MessageID: "<ooo-1@mail.test>", Headers: map[string]string{"Auto-Submitted": "auto-replied"}},
+	} {
+		body, _ := json.Marshal(m)
+		for attempt := 1; attempt <= 2; attempt++ {
+			r := httptest.NewRequest(http.MethodPost, "/escalated/webhook/email/inbound?adapter=test", bytes.NewReader(body))
+			r.Header.Set("X-Escalated-Inbound-Secret", replySecret)
+			rec := httptest.NewRecorder()
+			h.Inbound(rec, r)
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s, delivery %d: %d %s", name, attempt, rec.Code, rec.Body.String())
+			}
+		}
 	}
 }
 
