@@ -148,8 +148,12 @@ of it (DMARC's relaxed mode without the public suffix list).
 
 Which results count:
 
-- **SES receipt verdicts** always count. They come in the SNS notification,
-  which AWS signs.
+- **SES receipt verdicts** come from the signed Amazon SNS notification.
+  The webhook authenticates the relay using `X-Escalated-Inbound-Secret`.
+  The relay must verify the SNS signature and expected topic before adding
+  that header and forwarding the notification. Use the AWS SNS message
+  validator for the topic's signature version. The relay also handles SNS
+  subscription confirmation.
 - **An `Authentication-Results` header** (Postmark, Mailgun) counts only when
   its authserv-id, the name at the start of the header, is listed in
   `trusted_authserv_ids`. Only the first such header on the message is read.
@@ -174,7 +178,7 @@ or `email.SenderAuthenticationFromSES`.
 
 ### Setting up sender checks
 
-- **SES:** works as it is. A notification with no SPF, DKIM or DMARC verdict
+- **SES:** configure the verifying relay described above. A notification with no SPF, DKIM or DMARC verdict
   at all is rejected as `authentication_not_configured`.
 - **Postmark and Mailgun:** they may not add an `Authentication-Results`
   header that can be trusted. Either put a receiving mail server of your own
