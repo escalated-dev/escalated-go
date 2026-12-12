@@ -892,6 +892,25 @@ func TestMCPResolvingAndTakingNeedTheirPermissions(t *testing.T) {
 	}
 }
 
+// Every spelling of assign_to_me that could assign the ticket needs
+// ticket.assign, and loose spellings ("yes", "on") are refused rather than
+// read as true, so no argument assigns without the permission.
+func TestMCPTakingNeedsTicketAssignForEverySpelling(t *testing.T) {
+	f := newMCPFixture(t, true, rolesOn(true))
+	f.mcpOnly(t, "ticket.view", "ticket.edit")
+	tk := f.other
+	for _, value := range []any{true, 1, "1", "true", "TRUE", " true ", "yes", "on", "y"} {
+		result := f.callTool(t, "update_ticket", map[string]any{"reference": tk.Reference, "assign_to_me": value})
+		if result["isError"] != true {
+			t.Errorf("assign_to_me %#v: %v", value, result)
+		}
+	}
+	fresh, _ := f.esc.Store.GetTicket(context.Background(), tk.ID)
+	if fresh.AssignedTo != nil {
+		t.Fatalf("assigned without ticket.assign: %+v", fresh)
+	}
+}
+
 // --- The connect page --------------------------------------------------------------
 
 const (
