@@ -54,6 +54,10 @@ type AgentPanel struct {
 	// Agents lists the staff a mention can name (Config.SkillAgentDirectory).
 	// Nil: mentions name nobody and the mention picker lists nobody.
 	Agents func(ctx context.Context) ([]MentionAgent, error)
+	// IsStaff, when set, must say a mentioned user is an agent or admin
+	// before they are notified, so a directory entry that is no longer staff
+	// is skipped even while ticket visibility is off.
+	IsStaff func(ctx context.Context, id models.UserID) bool
 	// Access, when set, redacts notifications about tickets the agent can no
 	// longer see before they are broadcast.
 	Access *ticketaccess.Access
@@ -450,6 +454,9 @@ func (p *AgentPanel) ReplyMentions(ctx context.Context, t *models.Ticket, r *mod
 		}
 	}
 	for _, agent := range mentioned {
+		if p.IsStaff != nil && !p.IsStaff(ctx, agent.ID) {
+			continue
+		}
 		if p.Access != nil && p.Access.Restricted() && !p.Access.CanViewUser(ctx, agent.ID, t.ID, true) {
 			continue
 		}

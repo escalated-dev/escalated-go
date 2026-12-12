@@ -52,6 +52,12 @@ func (e *Escalated) AgentPanel() *services.AgentPanel {
 			NotificationsDisabled: cfg.AgentPanel.DisableNotifications,
 			OnlineWindow:          cfg.AgentPanel.PresenceOnlineWindow,
 			RoutePrefix:           cfg.RoutePrefix,
+			// A mention notifies staff only: the host's answer when it
+			// can give one, else the agent directory's listing.
+			IsStaff: func(ctx context.Context, id models.UserID) bool {
+				staff, known := e.isStaff(ctx, id)
+				return staff || !known
+			},
 		}
 		if dir := cfg.SkillAgentDirectory; dir != nil {
 			// The staff a mention can name: the host's agent directory.

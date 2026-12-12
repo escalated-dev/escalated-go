@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -909,6 +912,33 @@ func TestMCPTakingNeedsTicketAssignForEverySpelling(t *testing.T) {
 	if fresh.AssignedTo != nil {
 		t.Fatalf("assigned without ticket.assign: %+v", fresh)
 	}
+}
+
+// Attachment downloads are not a route API tokens authenticate: an MCP
+// token (or any other bearer token) gets what an anonymous caller gets, so
+// an assistant cannot fetch files outside the MCP tools.
+func TestMCPTokensCannotDownloadAttachments(t *testing.T) {
+	f := newMCPFixture(t, true, func(cfg *escalated.Config) { cfg.APITokensEnabled = true })
+	path := filepath.Join(t.TempDir(), "invoice.pdf")
+	if err := os.WriteFile(path, []byte("%PDF-1.4"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := &models.Attachment{TicketID: f.other.ID, OriginalFilename: "invoice.pdf", MimeType: "application/pdf", Size: 8, StoragePath: path}
+	if err := f.esc.Store.CreateAttachment(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	url := "/escalated/attachments/" + strconv.FormatInt(a.ID, 10) + "/download"
+	agentToken := f.newToken(t, uiAgent, "", nil, models.APITokenAbilityAgent)
+	f.eachMount(t, func(t *testing.T, h http.Handler) {
+		for name, token := range map[string]string{"mcp": f.token, "agent": agentToken} {
+			if rec := bearer(h, http.MethodGet, url, token, ""); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "PDF") {
+				t.Errorf("%s token: %d %s", name, rec.Code, rec.Body.String())
+			}
+		}
+		if rec := send(h, http.MethodGet, url, uiAgent, "agent", ""); rec.Code != http.StatusOK {
+			t.Errorf("signed-in agent: %d", rec.Code)
+		}
+	})
 }
 
 // --- The connect page --------------------------------------------------------------
