@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -255,6 +256,45 @@ func TestMCPAnswers401WithABearerChallenge(t *testing.T) {
 			rec := mcpSend(h, http.MethodPost, token, `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
 			if rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") != `Bearer realm="escalated"` {
 				t.Errorf("%s: %d %q", name, rec.Code, rec.Header().Get("WWW-Authenticate"))
+			}
+		}
+	})
+}
+
+// The host has no active flag of its own in this package: it deactivates a
+// user by answering APITokenOwner with nil (gone) or without staff access.
+// The owner is read on every request, so a deactivated user's tokens stop
+// at once on the REST API and on MCP.
+func TestDeactivatedOwnersTokensStopWorking(t *testing.T) {
+	var deactivated sync.Map
+	f := newMCPFixture(t, true, func(cfg *escalated.Config) {
+		cfg.APITokensEnabled = true
+		cfg.APITokenOwner = func(_ context.Context, id models.UserID) (*handlers.APITokenOwner, error) {
+			switch v, _ := deactivated.Load(id); v {
+			case "gone":
+				return nil, nil
+			case "demoted":
+				return &handlers.APITokenOwner{}, nil
+			}
+			return &handlers.APITokenOwner{IsAgent: true}, nil
+		}
+	})
+	rest := f.newToken(t, uiAgent, "", nil, models.APITokenAbilityAgent)
+	f.eachMount(t, func(t *testing.T, h http.Handler) {
+		deactivated.Delete(models.UserID(uiAgent))
+		if rec := mcpRPC(h, f.token, "ping", nil, 1); rec.Code != http.StatusOK {
+			t.Fatalf("active MCP: %d", rec.Code)
+		}
+		if rec := bearer(h, http.MethodGet, "/escalated/api/tickets", rest, ""); rec.Code != http.StatusOK {
+			t.Fatalf("active REST: %d", rec.Code)
+		}
+		for _, state := range []string{"gone", "demoted"} {
+			deactivated.Store(models.UserID(uiAgent), state)
+			if rec := mcpRPC(h, f.token, "ping", nil, 1); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+				t.Errorf("%s MCP: %d", state, rec.Code)
+			}
+			if rec := bearer(h, http.MethodGet, "/escalated/api/tickets", rest, ""); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+				t.Errorf("%s REST: %d", state, rec.Code)
 			}
 		}
 	})
