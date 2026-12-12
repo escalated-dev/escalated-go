@@ -10,8 +10,10 @@ import (
 
 	escalated "github.com/escalated-dev/escalated-go"
 	"github.com/escalated-dev/escalated-go/handlers"
+	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
+	"github.com/escalated-dev/escalated-go/ticketaccess"
 )
 
 type mentionDirectory struct{}
@@ -106,6 +108,48 @@ func TestAgentMentionsNeverNotifyTheAuthorOrComeFromCustomers(t *testing.T) {
 				t.Errorf("%s got a mention: %v", user, item)
 			}
 		}
+	}
+}
+
+// A mention notifies staff only. With ticket visibility off every staff user
+// can see the ticket, but someone in the agent directory whom the host no
+// longer counts as an agent or admin (demoted, a customer listed by mistake)
+// is not notified.
+func TestAgentMentionsNotifyOnlyStaffWhileVisibilityIsOff(t *testing.T) {
+	f := newConsoleFixture(t, "chi", func(c *escalated.Config) {
+		c.SkillAgentDirectory = mentionDirectory{}
+		c.AgentCheck = func(r *http.Request) bool { u := r.Header.Get("X-User"); return u == "5" || u == "6" }
+		c.TicketAccessUserResolver = func(_ context.Context, id models.UserID) (*ticketaccess.User, error) {
+			switch id {
+			case "5", "6":
+				return &ticketaccess.User{ID: id, Agent: true}, nil
+			}
+			return &ticketaccess.User{ID: id}, nil
+		}
+	})
+	if f.esc.Access.Restricted() {
+		t.Fatal("visibility is on")
+	}
+	tickets, ticket := mentionTicket(t, f)
+	agentType := "agent"
+	author := models.UserID("5")
+	if _, err := tickets.AddReply(context.Background(), ticket.ID, "@{Alice Smith} and @Boss, see this", &agentType, &author, true); err != nil {
+		t.Fatal(err)
+	}
+	count := func(user string) int {
+		t.Helper()
+		var n int
+		db := f.esc.Config.DB
+		if err := db.QueryRow(sqldialect.Rebind(db, `SELECT COUNT(*) FROM escalated_notifications WHERE user_id = ? AND type = 'mention'`), user).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := count("6"); got != 1 {
+		t.Errorf("alice (an agent) got %d mention notifications, want 1", got)
+	}
+	if got := count("9"); got != 0 {
+		t.Errorf("boss (not staff) got %d mention notifications, want 0", got)
 	}
 }
 
