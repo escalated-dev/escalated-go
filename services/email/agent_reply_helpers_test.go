@@ -315,6 +315,24 @@ func TestSESParserReadsVerdictsAndIgnoresHeadersInTheMessage(t *testing.T) {
 	}
 }
 
+// An SES notification with no receipt verdicts is
+// authentication_not_configured, whether or not trusted mail servers are
+// listed (the list is for Authentication-Results headers, not for SES).
+func TestSESNotificationWithoutVerdictsIsNotConfigured(t *testing.T) {
+	message := `{"mail":{"source":"dana@example.com","destination":["support@d.test"],` +
+		`"headers":[{"name":"Authentication-Results","value":"mx.receiver.test; dmarc=pass header.from=example.com"}],` +
+		`"commonHeaders":{"from":["dana@example.com"],"to":["support@d.test"],"subject":"x"}},"receipt":{}}`
+	m, err := SESInboundParser{}.Parse(map[string]interface{}{"Type": "Notification", "Message": message})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, trusted := range [][]string{nil, {"mx.receiver.test"}} {
+		if got := EvaluateSenderAuthentication(m.Authentication, "example.com", trusted); got != AuthNotConfigured {
+			t.Errorf("trusted %v: got %q, want %q", trusted, got, AuthNotConfigured)
+		}
+	}
+}
+
 func TestRecipientAddressesReadsToDeliveredToAndXOriginalTo(t *testing.T) {
 	m := InboundMessage{
 		ToEmail: "support@d.test",

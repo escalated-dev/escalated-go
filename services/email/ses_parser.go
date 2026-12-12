@@ -154,7 +154,13 @@ func sesAuthentication(notification, mailObj map[string]interface{}) *SenderAuth
 			signatures = append(signatures, stringAt(obj, "value"))
 		}
 	}
-	return SenderAuthenticationFromSES(receipt, stringAt(mailObj, "source"), signatures)
+	if a := SenderAuthenticationFromSES(receipt, stringAt(mailObj, "source"), signatures); a != nil {
+		return a
+	}
+	// No verdicts at all: still an SES notification, so the trusted
+	// authserv-id list (meant for Authentication-Results headers) does not
+	// apply, and EvaluateSenderAuthentication answers AuthNotConfigured.
+	return &SenderAuthentication{Source: AuthSourceSES}
 }
 
 // parseFirstAddressList accepts a JSON array of RFC 5322 address
