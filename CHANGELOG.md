@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.16] - 2026-12-12
+
+AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.
+
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later. Run the package migrations for the AI connection and request tables, API token kind and reply metadata.
+
+The inbound relay must verify SNS signatures. The host staff resolver controls token access after deactivation. Attachments accept no API bearer tokens. Mention recipients are checked against the staff resolver when configured. An internal note sends no ticket email.
+
+Go keeps its host notification configuration. The `notify_agents_by_email` and `notify_requesters_by_email` switches apply to ports exposing them. Go workflow `send_notification` logs the action for the host.
+
 ### Added
 - **AI assist for agents** (off by default): Suggest reply, Summarize and Rewrite on the agent ticket page, sent to a provider connection an admin adds under Admin > Settings > AI assist (OpenAI-compatible servers, including local ones, and Anthropic). Keys are encrypted with the install secret and never sent back to the browser or to another server. New tables `ai_connections` and `ai_requests` (usage log, metadata only unless `ai_log_content` is on), `Config.AI`, `Escalated.AIAssist()`, the `ai` prop on `Escalated/Agent/TicketShow` (null while off) and the `escalated.agent.tickets.ai.*`, `escalated.agent.ai.rewrite` and `escalated.admin.settings.ai.*` routes. docs/ai-assist.md.
 - **MCP server** (off by default): agents connect their own AI assistant (Claude Code, Claude Desktop, Cursor, VS Code) to `POST {RoutePrefix}/api/mcp` with a token from the new "Connect an AI assistant" page (`/agent/ai-assistants`), and it works tickets as that agent through seven tools. Admin > Settings > MCP (`mcp_enabled`, `mcp_allow_customer_replies`, `mcp_allow_ticket_updates`) with `Config.MCP` and `ESCALATED_MCP_*` as fallbacks. Adds the nullable columns `api_tokens.kind` and `replies.metadata`. MCP tokens are refused by the REST API. docs/mcp.md.
