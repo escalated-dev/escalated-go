@@ -145,6 +145,8 @@
 
 ## Quick start
 
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+
 Install with `go get github.com/escalated-dev/escalated-go`, then:
 
 ```go
