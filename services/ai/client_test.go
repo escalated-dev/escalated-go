@@ -66,6 +66,28 @@ func providerError(t *testing.T, err error) string {
 	return pe.Message
 }
 
+type modelResponseTransport struct{ body string }
+
+func (m modelResponseTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(m.body))}, nil
+}
+
+func TestProviderResponseSizeBoundary(t *testing.T) {
+	const models = `{"data":[]}`
+	body := models + strings.Repeat(" ", maxResponseBytes-len(models))
+	for _, extra := range []string{"", " "} {
+		client := &Client{HTTP: &http.Client{Transport: modelResponseTransport{body + extra}}}
+		res, err := client.send(context.Background(), &Connection{}, http.MethodGet, "https://provider.test/models", nil, nil)
+		if extra == "" {
+			if err != nil || len(res.body) != maxResponseBytes {
+				t.Fatalf("expected a complete response at the limit, got error %v", err)
+			}
+		} else if err == nil || !strings.Contains(providerError(t, err), "size limit") {
+			t.Fatalf("expected a size limit error, got %v", err)
+		}
+	}
+}
+
 func TestOpenAIRetriesWithoutTemperatureAndRemembersIt(t *testing.T) {
 	srv, seen := provider(t,
 		answer(400, `{"error":{"message":"Unsupported value: 'temperature' does not support 0.3"}}`),

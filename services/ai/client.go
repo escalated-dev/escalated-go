@@ -156,12 +156,15 @@ func (c *Client) send(ctx context.Context, conn *Connection, method, target stri
 		return nil, &ProviderError{Message: clean(conn, "Could not connect to the provider: "+err.Error())}
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
 	if err != nil {
 		if isTimeout(err) {
 			return nil, &ProviderError{Message: c.timeoutMessage()}
 		}
 		return nil, &ProviderError{Message: clean(conn, "Could not connect to the provider: "+err.Error())}
+	}
+	if len(raw) > maxResponseBytes {
+		return nil, &ProviderError{Message: "The provider response exceeded the size limit."}
 	}
 	return &response{status: res.StatusCode, body: raw}, nil
 }
