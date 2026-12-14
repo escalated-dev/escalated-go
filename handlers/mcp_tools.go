@@ -428,7 +428,7 @@ func (c *mcpCall) detail(ctx context.Context, t *models.Ticket) (map[string]any,
 		replies = replies[total-mcpMaxMessages:]
 	}
 	messages := []map[string]any{}
-	if total <= mcpMaxMessages && strings.TrimSpace(t.Description) != "" {
+	if strings.TrimSpace(t.Description) != "" {
 		name, _ := c.requester(ctx, t)
 		created := t.CreatedAt
 		messages = append(messages, map[string]any{

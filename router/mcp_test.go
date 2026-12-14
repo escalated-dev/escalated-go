@@ -647,6 +647,34 @@ func TestMCPFiltersTickets(t *testing.T) {
 
 // --- get_ticket ------------------------------------------------------------------
 
+func TestMCPKeepsTheOpeningMessageBeforeTheLatest100Replies(t *testing.T) {
+	f := newMCPFixture(t, true)
+	tk := f.newTicket(t, "Long conversation", func(tk *models.Ticket) {
+		tk.Description = "Original question"
+	})
+	tickets := f.esc.NewTicketService()
+	agent, userType := models.UserID(uiAgent), "User"
+	for i := 0; i <= 100; i++ {
+		if _, err := tickets.AddReply(context.Background(), tk.ID, fmt.Sprintf("Reply %d", i), &userType, &agent, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	data := obj(t, f.callTool(t, "get_ticket", map[string]any{"reference": tk.Reference}), "structuredContent")
+	messages := list(t, data, "messages")
+	if len(messages) != 101 || data["messages_omitted"] != float64(1) {
+		t.Fatalf("got %d messages, %v omitted", len(messages), data["messages_omitted"])
+	}
+	if opening := messages[0].(map[string]any); opening["id"] != nil || opening["body"] != "Original question" {
+		t.Fatalf("unexpected opening message: %v", opening)
+	}
+	for i := 1; i <= 100; i++ {
+		if body := messages[i].(map[string]any)["body"]; body != fmt.Sprintf("Reply %d", i) {
+			t.Fatalf("unexpected message at %d: %v", i, body)
+		}
+	}
+}
+
 func TestMCPReadsATicketWithItsConversation(t *testing.T) {
 	f := newMCPFixture(t, true)
 	tk := f.newTicket(t, "Cannot log in", func(tk *models.Ticket) {
