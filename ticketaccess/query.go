@@ -460,6 +460,32 @@ func guardInsert(ctx context.Context, db *sql.DB, tokens []sqlToken, args []any,
 	return nil
 }
 
+// ExecInsertWith scopes the insert before acquiring a transaction connection,
+// then runs after with the new ID before committing.
+func ExecInsertWith(ctx context.Context, db *sql.DB, after func(*sql.Tx, int64) error, query string, args ...any) (int64, error) {
+	query, args, err := scopedSQL(ctx, db, query, args)
+	if err != nil {
+		return 0, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := sqldialect.ExecInsertOn(ctx, db, tx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := after(tx, id); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
 type scopedExecutor struct{ db *sql.DB }
 
 func (e scopedExecutor) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {

@@ -677,6 +677,16 @@ func migrationStatements(p, userCol string) []string {
 	stmts = append(stmts, savedViewStatements(p, userCol)...)
 	stmts = append(stmts, agentPanelStatements(p)...)
 	stmts = append(stmts, ssoStatements(p)...)
+	stmts = append(stmts, fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+		delivery_key VARCHAR(64) PRIMARY KEY,
+		lease VARCHAR(32) NOT NULL,
+		claimed_at BIGINT NOT NULL,
+		outcome VARCHAR(32) NOT NULL DEFAULT '',
+		ticket_id BIGINT NOT NULL DEFAULT 0,
+		reply_id BIGINT NOT NULL DEFAULT 0,
+		reason VARCHAR(64) NOT NULL DEFAULT '',
+		internal_note BOOLEAN NOT NULL DEFAULT FALSE
+	)`, p+"inbound_receipts"))
 	return append(stmts, aiStatements(p)...)
 }
 

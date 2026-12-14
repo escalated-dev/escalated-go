@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mailreceipt"
 	"github.com/escalated-dev/escalated-go/ticketaccess"
 
 	"github.com/escalated-dev/escalated-go/models"
@@ -56,17 +57,17 @@ func (s *PostgresStore) CreateTicket(ctx context.Context, t *models.Ticket) erro
 		 assigned_to, department_id, sla_policy_id, merged_into_id,
 		 sla_first_response_due_at, sla_resolution_due_at, sla_breached,
 		 first_response_at, resolved_at, closed_at, metadata, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
-		RETURNING id`, s.t("tickets"))
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`, s.t("tickets"))
 
-	return insertTicket(t, s.prefix, func() error {
-		return ticketaccess.QueryRowContext(ctx, s.db, q,
+	return insertTicket(t, s.prefix, func() (err error) {
+		t.ID, err = mailreceipt.Insert(ctx, s.db, 0, false, q,
 			t.Reference, t.Subject, t.Description, t.Status, t.Priority, t.TicketType, t.AccountType, t.AccountID,
 			t.RequesterType, t.RequesterID, t.GuestName, t.GuestEmail, t.GuestToken, t.ContactID,
 			t.AssignedTo, t.DepartmentID, t.SLAPolicyID, t.MergedIntoID,
 			t.SLAFirstResponseDueAt, t.SLAResolutionDueAt, t.SLABreached,
 			t.FirstResponseAt, t.ResolvedAt, t.ClosedAt, t.Metadata, t.CreatedAt, t.UpdatedAt,
-		).Scan(&t.ID)
+		)
+		return err
 	})
 }
 
@@ -339,17 +340,17 @@ func (s *PostgresStore) CreateReply(ctx context.Context, r *models.Reply) error 
 
 	q := fmt.Sprintf(`INSERT INTO %s
 		(ticket_id, body, author_type, author_id, is_internal, is_system, is_pinned, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, s.t("replies"))
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, s.t("replies"))
 
-	err := ticketaccess.QueryRowContext(ctx, s.db, q,
+	var err error
+	r.ID, err = mailreceipt.Insert(ctx, s.db, r.TicketID, r.IsInternal, q,
 		r.TicketID, r.Body, r.AuthorType, r.AuthorID,
 		r.IsInternal, r.IsSystem, r.IsPinned, r.CreatedAt, r.UpdatedAt,
-	).Scan(&r.ID)
+	)
 	if err != nil {
 		return err
 	}
 
-	// Touch the parent ticket's updated_at
 	uq := fmt.Sprintf("UPDATE %s SET updated_at = $1 WHERE id = $2", s.t("tickets"))
 	_, _ = ticketaccess.ExecContext(ctx, s.db, uq, now, r.TicketID)
 	return nil

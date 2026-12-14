@@ -2,9 +2,12 @@ package email
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mailreceipt"
 	"github.com/escalated-dev/escalated-go/models"
 )
 
@@ -89,6 +92,14 @@ type InboundEmailService struct {
 	requesters RequesterEmailResolver
 	settings   *ReplySettings
 	agents     *AgentReplies
+	receipts   *mailreceipt.Log
+}
+
+// WithReceipts enables durable retry handling for the database and table
+// prefix shared by the ticket writer. Escalated.InboundEmailService sets it.
+func (s *InboundEmailService) WithReceipts(db *sql.DB, prefix string) *InboundEmailService {
+	s.receipts = mailreceipt.New(db, prefix)
+	return s
 }
 
 // RequesterEmailResolver returns the email address of a ticket's
@@ -120,8 +131,7 @@ func (s *InboundEmailService) WithRequesterEmailResolver(r RequesterEmailResolve
 //
 // Resolution:
 //
-//   - an agent Reply-To among the recipients, while agent replies are on
-//     (WithReplySettings, WithAgentReplies) and the router has a secret:
+//   - an agent Reply-To among the recipients, even if replies are off:
 //     the reply is posted as that agent, or rejected (outcome = REJECTED,
 //     Reason set) or ignored as an automatic reply (outcome = IGNORED).
 //     It never opens a ticket. See processAgentReply.
@@ -144,6 +154,26 @@ func (s *InboundEmailService) WithRequesterEmailResolver(r RequesterEmailResolve
 // (Mailgun DownloadURL without inline Content) surface in
 // PendingAttachmentDownloads for a follow-up worker.
 func (s *InboundEmailService) Process(ctx context.Context, message InboundMessage) (ProcessResult, error) {
+	if s.receipts == nil || strings.TrimSpace(message.MessageID) == "" {
+		return s.route(ctx, message)
+	}
+	ctx, prior, err := s.receipts.Claim(ctx, message.MessageID, message.FromEmail)
+	if err != nil {
+		return ProcessResult{}, err
+	}
+	if prior != nil {
+		return ProcessResult{Outcome: Outcome(prior.Outcome), TicketID: prior.TicketID, ReplyID: prior.ReplyID,
+			Reason: prior.Reason, InternalNote: prior.InternalNote}, nil
+	}
+	result, err := s.route(ctx, message)
+	if err != nil {
+		return result, errors.Join(err, mailreceipt.Release(ctx))
+	}
+	return result, mailreceipt.Finish(ctx, mailreceipt.Result{Outcome: string(result.Outcome), TicketID: result.TicketID,
+		ReplyID: result.ReplyID, Reason: result.Reason, InternalNote: result.InternalNote})
+}
+
+func (s *InboundEmailService) route(ctx context.Context, message InboundMessage) (ProcessResult, error) {
 	if address := agentReplyAddress(message); address != "" {
 		return s.processAgentReply(ctx, message, address)
 	}
