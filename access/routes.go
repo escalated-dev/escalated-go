@@ -136,7 +136,13 @@ var RoutePermissions = func() []RouteEntry {
 		{"*", adm + "/saved-views/**", view},
 
 		// The staff JSON API (token owners included).
-		{"GET", "/api/{tickets,departments,tags}", view},
+		{"GET", "/api/{tickets,departments,tags,agents}", view},
+		{"GET", "/api/{macros,canned-responses}", []string{"macro.view"}},
+		{"POST", "/api/tickets/*/assign", []string{"ticket.assign"}},
+		{"POST", "/api/tickets/*/macro", []string{"macro.view", "ticket.edit"}},
+		{"DELETE", "/api/tickets/*", []string{"ticket.delete"}},
+		{"PATCH", "/api/tickets/*/{status,priority}", edit},
+		{"POST", "/api/tickets/*/reply", []string{"reply.create"}},
 		{"GET", "/api/tickets/*", view},
 		{"POST", "/api/tickets", []string{"ticket.create"}},
 		{"PATCH", "/api/tickets/*", edit},

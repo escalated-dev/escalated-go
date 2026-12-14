@@ -87,6 +87,7 @@ func APITokenFrom(ctx context.Context) *APITokenIdentity {
 // own checks (HostAgent, HostAdmin), so a host that authenticates the API with
 // tokens of its own keeps working; if those say no, it is answered 401.
 type APITokenAuth struct {
+	Quota     MCPRateLimitStore
 	Tokens    *services.APITokenService
 	Owner     APITokenOwnerFunc
 	HostAgent func(r *http.Request) bool
@@ -150,6 +151,21 @@ func (a *APITokenAuth) Middleware(next http.Handler) http.Handler {
 			log.Printf("escalated: API authentication failed: owner of token %d no longer has agent access", token.ID)
 			writeJSON(w, http.StatusForbidden, map[string]any{"message": "User no longer has agent access."})
 			return
+		}
+		if a.Quota != nil {
+			used, left, err := a.Quota.Hit(r.Context(), "staff:"+strconv.FormatInt(token.ID, 10), time.Minute)
+			if err != nil {
+				staffError(w, 503)
+				return
+			}
+			const limit = 60
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(limit))
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(max(0, limit-used)))
+			if used > limit {
+				w.Header().Set("Retry-After", strconv.Itoa(max(1, int((left+time.Second-1)/time.Second))))
+				staffError(w, 429)
+				return
+			}
 		}
 		if err := a.Tokens.Touch(r.Context(), token, clientIP(r)); err != nil {
 			log.Printf("escalated: recording use of API token %d: %v", token.ID, err)

@@ -18,6 +18,7 @@ import (
 
 // APIHandler serves the JSON REST API endpoints.
 type APIHandler struct {
+	StaffAPI
 	store    store.Store
 	tickets  *services.TicketService
 	Subjects *services.TicketSubjectService
@@ -50,16 +51,6 @@ func (h *APIHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	f := models.TicketFilters{
 		Search: r.URL.Query().Get("search"),
 	}
-	if v := r.URL.Query().Get("status"); v != "" {
-		if i, err := strconv.Atoi(v); err == nil {
-			f.Status = &i
-		}
-	}
-	if v := r.URL.Query().Get("priority"); v != "" {
-		if i, err := strconv.Atoi(v); err == nil {
-			f.Priority = &i
-		}
-	}
 	if v := r.URL.Query().Get("department_id"); v != "" {
 		if i, err := strconv.ParseInt(v, 10, 64); err == nil {
 			f.DepartmentID = &i
@@ -69,7 +60,7 @@ func (h *APIHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 		uid := models.UserID(v)
 		f.AssignedTo = &uid
 	}
-	if r.URL.Query().Get("unassigned") == "true" {
+	if raw := r.URL.Query().Get("unassigned"); raw == "true" || raw == "1" {
 		f.Unassigned = true
 	}
 	if v := r.URL.Query().Get("limit"); v != "" {
@@ -91,6 +82,9 @@ func (h *APIHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	f.SortBy = r.URL.Query().Get("sort_by")
 	f.SortOrder = r.URL.Query().Get("sort_order")
 
+	if !staffFilters(w, r, &f) {
+		return
+	}
 	tickets, total, err := h.store.ListTickets(r.Context(), f)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -106,6 +100,7 @@ func (h *APIHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
+		"data": h.staffRows(r, tickets), "meta": map[string]int{"total": int(total), "per_page": f.Limit, "current_page": f.Offset/f.Limit + 1, "last_page": max(1, (int(total)+f.Limit-1)/f.Limit)},
 		"tickets": rows,
 		"total":   total,
 	})
@@ -113,22 +108,11 @@ func (h *APIHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 
 // ShowTicket handles GET /api/tickets/{id}
 func (h *APIHandler) ShowTicket(w http.ResponseWriter, r *http.Request) {
-	id, err := idFromPath(r)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ticket id"})
-		return
-	}
-
-	t, err := h.tickets.Get(r.Context(), id)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
+	t := h.staffTicket(w, r)
 	if t == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
 		return
 	}
-
+	id := t.ID
 	// Load replies
 	replies, _ := h.store.ListReplies(r.Context(), models.ReplyFilters{TicketID: id})
 	activities, _ := h.store.ListActivities(r.Context(), id, 50)
@@ -190,6 +174,7 @@ func (h *APIHandler) ShowTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
+		"data":        h.staffDetail(r, t, replies, activities),
 		"ticket":      ticket,
 		"replies":     replies,
 		"activities":  activities,
@@ -293,11 +278,12 @@ func (h *APIHandler) CustomAction(w http.ResponseWriter, r *http.Request) {
 // CreateTicket handles POST /api/tickets
 func (h *APIHandler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Subject      string `json:"subject"`
-		Description  string `json:"description"`
-		Priority     int    `json:"priority"`
-		TicketType   string `json:"ticket_type"`
-		DepartmentID *int64 `json:"department_id"`
+		Subject      string         `json:"subject"`
+		Description  string         `json:"description"`
+		Priority     any            `json:"priority"`
+		Metadata     map[string]any `json:"metadata"`
+		TicketType   string         `json:"ticket_type"`
+		DepartmentID *int64         `json:"department_id"`
 
 		CustomFields map[string]any `json:"custom_fields"`
 	}
@@ -306,8 +292,21 @@ func (h *APIHandler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	priority := models.PriorityMedium
+	if in.Priority != nil {
+		var valid bool
+		priority, valid = services.PriorityFromValue(in.Priority)
+		if !valid {
+			staffInvalid(w, "priority")
+			return
+		}
+	}
+	var metadata models.JSONText
+	if in.Metadata != nil {
+		metadata, _ = json.Marshal(in.Metadata)
+	}
 	if in.Subject == "" || in.Description == "" {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "subject and description are required"})
+		staffInvalid(w, "subject", "description")
 		return
 	}
 
@@ -334,9 +333,9 @@ func (h *APIHandler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t, err := h.tickets.Create(r.Context(), services.CreateTicketInput{
-		Subject:       in.Subject,
-		Description:   in.Description,
-		Priority:      in.Priority,
+		Subject:     in.Subject,
+		Description: in.Description,
+		Priority:    priority, Metadata: metadata,
 		TicketType:    in.TicketType,
 		RequesterType: reqType,
 		RequesterID:   reqID,
@@ -352,7 +351,7 @@ func (h *APIHandler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t.PopulateComputed(nil)
-	writeJSON(w, http.StatusCreated, map[string]any{"ticket": t})
+	writeJSON(w, http.StatusCreated, map[string]any{"ticket": t, "data": h.staffDetail(r, t, nil, nil)})
 }
 
 // UpdateTicket handles PATCH /api/tickets/{id}
@@ -609,7 +608,11 @@ func (h *APIHandler) ListDepartments(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"departments": depts})
+	data := make([]map[string]any, 0, len(depts))
+	for _, d := range depts {
+		data = append(data, map[string]any{"id": d.ID, "name": d.Name, "is_active": d.IsActive, "description": d.Description})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": data, "departments": depts})
 }
 
 // ListTags handles GET /api/tags
