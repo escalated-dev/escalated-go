@@ -159,16 +159,8 @@ func (s *InboundEmailService) logf(format string, args ...any) {
 	log.Printf(format, args...)
 }
 
-// agentReplyAddress is the agent Reply-To this message was sent to, if
-// any. Only looked for while agent replies are on and an inbound secret is
-// set; otherwise such a message takes the path it took before. The shape is
-// enough to claim the message: whether the MAC is valid is decided in
-// processAgentReply, so a forged address is rejected rather than opening a
-// ticket.
-func (s *InboundEmailService) agentReplyAddress(ctx context.Context, message InboundMessage) string {
-	if s.router == nil || s.router.secret == "" || !s.settings.AgentRepliesEnabled(ctx) {
-		return ""
-	}
+// Reserve old agent addresses even after the host turns off replies.
+func agentReplyAddress(message InboundMessage) string {
 	for _, address := range message.RecipientAddresses() {
 		if IsAgentReplyTo(address) {
 			return address
@@ -206,6 +198,9 @@ func (s *InboundEmailService) processAgentReply(ctx context.Context, message Inb
 		return ProcessResult{Outcome: OutcomeIgnored}, nil
 	}
 
+	if s.router == nil || s.router.secret == "" || !s.settings.AgentRepliesEnabled(ctx) {
+		return s.rejectAgentReply(ctx, RejectInvalidAddress, "", "", nil, 0), nil
+	}
 	ticketID, userValue, ok := VerifyAgentReplyTo(address, s.router.secret)
 	if !ok {
 		return s.rejectAgentReply(ctx, RejectInvalidAddress, "", "", nil, 0), nil

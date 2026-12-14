@@ -144,7 +144,7 @@ func (s *InboundEmailService) WithRequesterEmailResolver(r RequesterEmailResolve
 // (Mailgun DownloadURL without inline Content) surface in
 // PendingAttachmentDownloads for a follow-up worker.
 func (s *InboundEmailService) Process(ctx context.Context, message InboundMessage) (ProcessResult, error) {
-	if address := s.agentReplyAddress(ctx, message); address != "" {
+	if address := agentReplyAddress(message); address != "" {
 		return s.processAgentReply(ctx, message, address)
 	}
 
