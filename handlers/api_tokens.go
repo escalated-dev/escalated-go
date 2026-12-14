@@ -445,6 +445,7 @@ func (h *APITokenHandler) row(r *http.Request, t *models.APIToken, known map[str
 		"user_email":   nullable(email),
 		"abilities":    t.Abilities,
 		"kind":         nullable(t.Kind),
+		"extension_id": nullable(t.ExtensionID),
 		"last_used_at": isoTime(t.LastUsedAt),
 		"last_used_ip": t.LastUsedIP,
 		"expires_at":   isoTime(t.ExpiresAt),

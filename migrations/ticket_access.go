@@ -69,6 +69,7 @@ func upgradeTicketAccess(db *sql.DB, prefix string, postgres bool, userCol strin
 		// existing token), and a reply's metadata ({"source":"mcp"} on the
 		// replies and notes an assistant writes; NULL for existing replies).
 		{"api_tokens", "kind", "VARCHAR(32)"},
+		{"api_tokens", "extension_id", "VARCHAR(32)"},
 		{"replies", "metadata", "TEXT"},
 	}
 	for _, column := range columns {

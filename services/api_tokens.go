@@ -45,7 +45,7 @@ func HashAPIToken(plain string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const apiTokenColumns = `id, user_id, name, token, abilities, kind, last_used_at, last_used_ip, expires_at, created_at, updated_at`
+const apiTokenColumns = `id, user_id, name, token, abilities, kind, COALESCE(extension_id, ''), last_used_at, last_used_ip, expires_at, created_at, updated_at`
 
 // Create issues a token for userID and returns it with its plain text.
 func (s *APITokenService) Create(ctx context.Context, userID models.UserID, name string, abilities []string, expiresAt *time.Time) (*models.APIToken, string, error) {
@@ -196,7 +196,7 @@ func scanAPIToken(row rowScanner) (*models.APIToken, error) {
 		lastIP    sql.NullString
 		expires   sql.NullTime
 	)
-	if err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.TokenHash, &abilities, &kind, &lastUsed, &lastIP, &expires, &t.CreatedAt, &t.UpdatedAt); err != nil {
+	if err := row.Scan(&t.ID, &t.UserID, &t.Name, &t.TokenHash, &abilities, &kind, &t.ExtensionID, &lastUsed, &lastIP, &expires, &t.CreatedAt, &t.UpdatedAt); err != nil {
 		return nil, err
 	}
 	t.Abilities = []string{}

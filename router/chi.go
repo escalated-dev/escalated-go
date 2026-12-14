@@ -149,6 +149,10 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 			r.Use(esc.EmbedRouting)
 		}
 		// API tokens authenticate first, so ticket visibility is the token owner's.
+		extensions := newExtensions(esc)
+		if extensions != nil {
+			r.Use(extensions.Protect)
+		}
 		r.Use(esc.APITokenMiddleware)
 		// escalated.features / escalated.permissions on every page, and the
 		// route permissions while roles & permissions is on
@@ -179,6 +183,7 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 
 		// Attachment downloads — always mounted. The handler authorizes each
 		// download through the attachment's ticket (see AttachmentHandler).
+		mountExtensions(chiGroup{r: r}, extensions)
 		r.Get("/attachments/{id}/download", attachH.Download)
 
 		// JSON API — always mounted

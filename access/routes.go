@@ -79,6 +79,10 @@ var RoutePermissions = func() []RouteEntry {
 		// ---- MCP (docs/mcp.md): the agent's own AI assistant connections,
 		// and the endpoint, where each tool checks the permission it needs.
 		{"*", agt + "/ai-assistants", nil},
+		{"*", agt + "/connect-extension", nil},
+		{"*", agt + "/connect-extension/**", nil},
+		{"*", agt + "/browser-extensions", nil},
+		{"*", agt + "/browser-extensions/**", nil},
 		{"*", agt + "/ai-assistants/**", nil},
 		{"*", "/api/mcp", nil},
 
@@ -238,7 +242,7 @@ func Governed(path string) bool {
 	if path == adm || strings.HasPrefix(path, adm+"/") || path == agt || strings.HasPrefix(path, agt+"/") {
 		return true
 	}
-	if !strings.HasPrefix(path, "/api/") {
+	if path == "/api/meta" || !strings.HasPrefix(path, "/api/") {
 		return false
 	}
 	for _, public := range []string{"/api/auth/", "/api/guest/", "/api/mobile/", "/api/kb/"} {
