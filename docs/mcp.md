@@ -1,5 +1,13 @@
 # Connect an AI assistant (MCP)
 
+With built-in roles disabled, set `Config.StaffPermissions` to return the
+permission slugs granted to a token owner by your application. Both staff
+REST requests and MCP tools use the same resolver. For example, returning
+`[]string{"ticket.view", "ticket.edit"}` allows ordinary edits while
+withholding assignment and closure. Empty results deny permissioned
+actions. A lookup error stops the request. With no resolver, the existing
+staff gate, token and ticket visibility checks continue to apply.
+
 Agents can connect their own AI assistant (Claude Code, Claude Desktop,
 Cursor, VS Code and other MCP clients) to Escalated. The assistant reads and
 works tickets as that agent, through a remote

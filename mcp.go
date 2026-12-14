@@ -117,6 +117,7 @@ func (e *Escalated) MCPHandler(tickets *services.TicketService) *handlers.MCPHan
 		return nil
 	}
 	h := &handlers.MCPHandler{
+		Permissions: cfg.StaffPermissions,
 		Store:       e.Store,
 		Tickets:     tickets,
 		Settings:    e.MCPSettings(),
