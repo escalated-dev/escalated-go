@@ -49,7 +49,7 @@ import (
 )
 
 // Version is the current version of the Escalated Go package.
-const Version = "0.1.0"
+const Version = "0.2.17"
 
 // Escalated is the central container that holds the store, renderer, and config.
 // Create one with New() and pass it to router.MountChi or router.MountStdlib.

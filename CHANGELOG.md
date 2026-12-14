@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.17] - 2026-12-14
+
+### Added
+
+- Connect a browser extension through agent consent, a single-use PKCE code and a revocable token.
+- Check staff API requests, mail retries, MCP and admin pages against the shared compatibility suite in CI.
+
+### Fixed
+
+- Keep the opening message visible in MCP ticket conversations with more than 100 replies and notes.
+- Reserve staff reply addresses even when email replies are disabled. A rejected reply cannot open a new customer ticket.
+- Apply host staff permissions to REST and MCP actions when built-in roles are off.
+- Prevent duplicate tickets and replies when an inbound provider retries the same delivery.
+- Limit AI provider responses to 8 MiB.
+- Report the current package version in authenticated discovery responses.
+
+### Upgrading
+
+- Rerun the package migrations for your database to add inbound delivery receipts and extension consent storage.
+- Use `@escalated-dev/escalated` 0.12.14 or later for the shared admin and agent pages.
+- To receive mail over IMAP, schedule `PollIMAP` once per mailbox.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Enable each separately in admin settings.
+- The inbound relay must verify SNS signatures. The host staff resolver controls token access after deactivation. Attachments accept no API bearer tokens. Mention recipients are checked against the staff resolver when configured. An internal note sends no ticket email.
+- Go keeps its host notification configuration. The `notify_agents_by_email` and `notify_requesters_by_email` switches apply to ports exposing them. Go workflow `send_notification` logs the action for the host.
+
 ## [0.2.16] - 2026-12-12
 
 AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.
