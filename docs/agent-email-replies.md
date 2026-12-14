@@ -109,14 +109,29 @@ confirm it.
 
 A rejected message gets outcome `rejected` with the code in
 `ProcessResult.Reason`; the webhook answers 200 with `status: "rejected"` and
-`reason`, so the provider does not retry, and the rejection is logged. This
-package keeps no table of inbound mail, so the log is the record. The notice
+`reason`, so the provider does not retry, and the rejection is logged. The notice
 goes to the address stored on the user's account, never to the `From`
 address, at most three per person per hour (counted in
 `Config.GuestRateLimit.Store` when set, else in memory), and only while
 `notify_on_rejection` is on and `Config.Mailer` is set. It is marked
 `Auto-Submitted: auto-generated` and has no Reply-To, so answering it cannot
 post anything.
+
+### Provider retries
+
+Run the package migrations before upgrading. The configured inbound service
+stores a receipt in `<prefix>inbound_receipts` for mail with a Message-ID.
+The key hashes the normalized sender and trimmed ID. Receipts keep the outcome
+and record IDs without storing message bodies. Retries return the recorded
+result without sending another notice or queuing more attachment downloads.
+Messages without IDs remain independent.
+
+Overlapping deliveries return `skipped`. A failed attempt before the insert
+releases its claim. If a worker disappears, another delivery can reclaim it
+after ten minutes. The built-in stores commit the receipt and ticket or reply
+together. Forward the incoming context to the store. Custom writers using an
+external database must handle retries around their own writes. If constructing
+the service directly, call `WithReceipts(db, prefix)` to enable the same log.
 
 An accepted reply is posted through the `TicketWriter` (`TicketService.AddReply`)
 as author type `User` and the agent's id, so `reply.created` fires and the

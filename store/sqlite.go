@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mailreceipt"
 	"github.com/escalated-dev/escalated-go/ticketaccess"
 
 	"github.com/escalated-dev/escalated-go/models"
@@ -59,9 +60,8 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t *models.Ticket) error 
 		 first_response_at, resolved_at, closed_at, metadata, created_at, updated_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.t("tickets"))
 
-	var res sql.Result
-	err := insertTicket(t, s.prefix, func() (err error) {
-		res, err = ticketaccess.ExecContext(ctx, s.db, q,
+	return insertTicket(t, s.prefix, func() (err error) {
+		t.ID, err = mailreceipt.Insert(ctx, s.db, 0, false, q,
 			t.Reference, t.Subject, t.Description, t.Status, t.Priority, t.TicketType, t.AccountType, t.AccountID,
 			t.RequesterType, t.RequesterID, t.GuestName, t.GuestEmail, t.GuestToken, t.ContactID,
 			t.AssignedTo, t.DepartmentID, t.SLAPolicyID, t.MergedIntoID,
@@ -70,11 +70,6 @@ func (s *SQLiteStore) CreateTicket(ctx context.Context, t *models.Ticket) error 
 		)
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	t.ID, err = res.LastInsertId()
-	return err
 }
 
 func (s *SQLiteStore) GetTicket(ctx context.Context, id int64) (*models.Ticket, error) {
@@ -342,14 +337,11 @@ func (s *SQLiteStore) CreateReply(ctx context.Context, r *models.Reply) error {
 		(ticket_id, body, author_type, author_id, is_internal, is_system, is_pinned, created_at, updated_at)
 		VALUES (?,?,?,?,?,?,?,?,?)`, s.t("replies"))
 
-	res, err := ticketaccess.ExecContext(ctx, s.db, q,
+	var err error
+	r.ID, err = mailreceipt.Insert(ctx, s.db, r.TicketID, r.IsInternal, q,
 		r.TicketID, r.Body, r.AuthorType, r.AuthorID,
 		r.IsInternal, r.IsSystem, r.IsPinned, r.CreatedAt, r.UpdatedAt,
 	)
-	if err != nil {
-		return err
-	}
-	r.ID, err = res.LastInsertId()
 	if err != nil {
 		return err
 	}

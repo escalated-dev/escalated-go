@@ -157,6 +157,7 @@ func (e *Escalated) InboundEmailService(tickets email.TicketWriter) *email.Inbou
 		domain = "escalated.dev"
 	}
 	svc := email.NewInboundEmailService(email.NewInboundRouter(e.Store, domain, n.InboundSecret), tickets).
+		WithReceipts(e.Config.DB, e.Config.TablePrefix).
 		WithReplySettings(e.ReplySettings())
 	agents := email.AgentReplies{Directory: agentDirectory{e: e}, Limiter: e.rejectionLimiter()}
 	if e.Config.Mailer != nil {

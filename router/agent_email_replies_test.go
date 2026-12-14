@@ -289,11 +289,109 @@ func (jsonMessageParser) Parse(raw interface{}) (email.InboundMessage, error) {
 	return m, err
 }
 
+type blockedWriter struct {
+	inboundTickets
+	started, resume chan struct{}
+}
+
+func (w blockedWriter) Create(context.Context, email.CreateTicketInputShim) (*models.Ticket, error) {
+	close(w.started)
+	<-w.resume
+	return nil, fmt.Errorf("temporary failure")
+}
+
+func TestInboundRetryDuringFailedDelivery(t *testing.T) {
+	f := newReplyFixture(t, nil)
+	w := blockedWriter{inboundTickets{f.esc.NewTicketService()}, make(chan struct{}), make(chan struct{})}
+	m := email.InboundMessage{FromEmail: "reader@example.test", Subject: "Interrupted", BodyText: "Message", MessageID: "<busy@example.test>"}
+	ctx := context.Background()
+	done := make(chan error, 1)
+	go func() { _, err := f.esc.InboundEmailService(w).Process(ctx, m); done <- err }()
+	select {
+	case <-w.started:
+	case err := <-done:
+		t.Fatalf("writer did not start: %v", err)
+	}
+	svc := f.esc.InboundEmailService(w.inboundTickets)
+	busy, err := svc.Process(ctx, m)
+	close(w.resume)
+	if <-done == nil || err != nil || busy.Outcome != email.OutcomeSkipped {
+		t.Fatalf("concurrent delivery %+v, %v", busy, err)
+	}
+	retry, err := svc.Process(ctx, m)
+	if err != nil || retry.TicketID == 0 {
+		t.Fatalf("retry %+v, %v", retry, err)
+	}
+	m.FromEmail = "another@example.test"
+	other, err := svc.Process(ctx, m)
+	if err != nil || other.TicketID == 0 || other.TicketID == retry.TicketID {
+		t.Fatalf("other sender %+v, %v", other, err)
+	}
+}
+
+type interruptedWriter struct {
+	inboundTickets
+	savedID int64
+}
+
+func (w *interruptedWriter) Create(ctx context.Context, in email.CreateTicketInputShim) (*models.Ticket, error) {
+	ticket, err := w.inboundTickets.Create(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	w.savedID = ticket.ID
+	return nil, fmt.Errorf("worker failed after insert")
+}
+
+func TestInboundRetryAfterWriteFailure(t *testing.T) {
+	f := newReplyFixture(t, nil)
+	writer := &interruptedWriter{inboundTickets: inboundTickets{f.esc.NewTicketService()}}
+	m := email.InboundMessage{FromEmail: "reader@example.test", Subject: "Interrupted", BodyText: "Message", MessageID: "<interrupted@example.test>"}
+	if _, err := f.esc.InboundEmailService(writer).Process(context.Background(), m); err == nil || writer.savedID == 0 {
+		t.Fatal("expected failure after insert")
+	}
+	result, err := f.esc.InboundEmailService(writer.inboundTickets).Process(context.Background(), m)
+	if err != nil || result.TicketID != writer.savedID {
+		t.Fatalf("retry returned %+v, %v after ticket %d", result, err, writer.savedID)
+	}
+}
+
+func TestInboundRetryPersistsAcrossServices(t *testing.T) {
+	f := newReplyFixture(t, nil)
+	ctx := context.Background()
+	deliver := func(m email.InboundMessage) email.ProcessResult {
+		t.Helper()
+		result, err := f.esc.InboundEmailService(inboundTickets{f.esc.NewTicketService()}).Process(ctx, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	m := email.InboundMessage{FromEmail: "reader@example.test", ToEmail: "support@example.test", Subject: "Receipt", BodyText: "Hello", MessageID: "<new@mail.test>"}
+	first := deliver(m)
+	if retry := deliver(m); first.TicketID == 0 || retry.TicketID != first.TicketID {
+		t.Errorf("first ticket %d, retry %d", first.TicketID, retry.TicketID)
+	}
+	m.ToEmail = services.BuildSignedReplyTo(first.TicketID, replySecret, "support.example.com")
+	m.MessageID = "<reply@mail.test>"
+	reply := deliver(m)
+	if retry := deliver(m); reply.ReplyID == 0 || retry.ReplyID != reply.ReplyID {
+		t.Errorf("first reply %d, retry %d", reply.ReplyID, retry.ReplyID)
+	}
+	replies, err := f.esc.Store.ListReplies(ctx, models.ReplyFilters{TicketID: first.TicketID})
+	if err != nil || len(replies) != 1 {
+		t.Fatalf("reply count %d, error %v", len(replies), err)
+	}
+	m.MessageID = " "
+	if deliver(m).ReplyID == deliver(m).ReplyID {
+		t.Fatal("unidentified replies must be independent")
+	}
+}
+
 // A provider that retries delivers the same message (same Message-ID) again.
 // Each redelivery answers 200 like the first, whether the message opened a
 // ticket, was a reply, was a rejected agent reply or an ignored automatic
-// reply, so the provider stops retrying. There is no inbound table here to
-// collide on.
+// reply, so the provider stops retrying.
 func TestInboundRedeliveryNeverAnswers500(t *testing.T) {
 	f := newReplyFixture(t, func(c *escalated.Config) { c.Notifications.Replies.AgentRepliesEnabled = true })
 	out := f.do(t, "7", http.MethodPost, "/tickets", map[string]any{"subject": "Printer", "description": "It is on fire"})
