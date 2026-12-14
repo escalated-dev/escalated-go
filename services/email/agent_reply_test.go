@@ -417,13 +417,11 @@ func TestAgentRejectionNoticesCanBeTurnedOff(t *testing.T) {
 	}
 }
 
-func TestAgentAddressTakesTodaysPathWhileTheFeatureIsOff(t *testing.T) {
+func TestAgentAddressStaysReservedWhileTheFeatureIsOff(t *testing.T) {
 	f := newAgentFixture(t)
 	f.config.Config.AgentRepliesEnabled = false
 	result := f.process(t, agentEmail(agentAddress(42, "7"), nil))
-	if result.Outcome != OutcomeCreatedNew || len(f.writer.replyCalls) != 0 {
-		t.Fatalf("result %+v", result)
-	}
+	f.expectRejected(t, result, RejectInvalidAddress)
 }
 
 func TestAgentRepliesSwitchedOnBySetting(t *testing.T) {
