@@ -48,8 +48,26 @@ token's abilities. Ticket visibility is the owner's.
 
 A bearer value the package did not issue is left to `AgentCheck` and
 `AdminCheck`, so a host that authenticates the API with tokens of its own keeps
-working with tokens enabled. `/api/auth/*` (the host's `APIAuth` callbacks) is
-never looked at.
+working with tokens enabled. The existing host `APIAuth` callbacks are unchanged.
+
+## Browser extensions
+
+Run the migrations to add one-time codes and extension IDs. Set `UIEnabled`
+and `APITokensEnabled`, configure a database, and provide `APITokenOwner`
+or a user directory. Set `UserName` and `UserEmail` for the exchange profile.
+Configure `RouteOverrides["login"]` if your host uses a different sign-in
+path and restore the local `return_to` URL after sign-in.
+
+Use `GET /api/meta` under the route prefix to discover the consent page.
+The shared frontend sends the same-origin `X-XSRF-TOKEN` header on writes.
+The extension must verify the returned state and exchange the S256 code at
+`POST /api/auth/exchange` within a minute. Verification consumes the code.
+Replaying it revokes the issued token. Exchange allows ten requests per
+minute per IP. Configure `GuestRateLimit.Store` for a shared limit across
+instances. Keep codes, verifiers and bearer tokens out of logs.
+
+Agents can review or revoke their connections at `/agent/browser-extensions`.
+Extensions can disconnect with their own bearer token at `POST /api/auth/revoke`.
 
 ## Storage
 

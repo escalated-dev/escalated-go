@@ -1106,6 +1106,19 @@ func engineAddonStatements(p, userCol string) []string {
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 		)`, p+"api_tokens", userCol),
 
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s (
+			digest VARCHAR(64) PRIMARY KEY,
+			user_id %s NOT NULL,
+			challenge VARCHAR(43) NOT NULL,
+			redirect_uri VARCHAR(255) NOT NULL,
+			extension_id VARCHAR(32) NOT NULL,
+			client_name VARCHAR(64) NOT NULL,
+			expires_at TIMESTAMPTZ NOT NULL,
+			used BOOLEAN NOT NULL DEFAULT FALSE,
+			issued_token_id BIGINT
+		)`, p+"extension_codes", userCol),
+		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%sextcode_expiry ON %s (expires_at)", p, p+"extension_codes"),
+
 		// Indexes
 		fmt.Sprintf("CREATE UNIQUE INDEX IF NOT EXISTS idx_%sapitok_token ON %s (token)", p, p+"api_tokens"),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%sapitok_user ON %s (user_id)", p, p+"api_tokens"),

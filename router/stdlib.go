@@ -24,6 +24,8 @@ func MountStdlib(mux *http.ServeMux, esc *escalated.Escalated) {
 	guestLimit := middleware.NewGuestRateLimiter(esc.Config.GuestRateLimit)
 	ticketSvc := mountStdlib(inner, esc, guestLimit)
 	prefix := esc.Config.RoutePrefix
+	extensions := newExtensions(esc)
+	mountExtensions(muxGroup{inner, prefix, func(h http.Handler) http.Handler { return h }}, extensions)
 	// API tokens authenticate first, so ticket visibility is the token owner's.
 	// escalated.plugins (active plugins' menus, slots and widgets) goes on
 	// every page.
@@ -37,6 +39,7 @@ func MountStdlib(mux *http.ServeMux, esc *escalated.Escalated) {
 		routes = esc.EmbedShareMiddleware(routes)
 	}
 	pages := esc.APITokenMiddleware(esc.AccessMiddleware(esc.TicketAccessMiddleware(esc.Plugins.ShareMiddleware(esc.RouteListMiddleware(routes)))))
+	pages = extensions.Protect(pages)
 	// While the admin is embedded the standalone admin URLs answer 404 and
 	// redirects follow the move.
 	if esc.Embedding() {

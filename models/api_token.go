@@ -14,6 +14,8 @@ const (
 // AI assistant" page (docs/mcp.md). They work only on the MCP endpoint.
 const APITokenKindMCP = "mcp"
 
+const APITokenKindExtension = "browser_extension"
+
 // APITokenAbilities are the abilities a token may be given.
 var APITokenAbilities = []string{APITokenAbilityAgent, APITokenAbilityAdmin, APITokenAbilityAll}
 
@@ -29,12 +31,13 @@ type APIToken struct {
 	Abilities []string `json:"abilities"`
 	// Kind is empty for a token an admin issued, and APITokenKindMCP for one
 	// an agent made to connect an AI assistant.
-	Kind       string     `json:"kind"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	LastUsedIP *string    `json:"last_used_ip"`
-	ExpiresAt  *time.Time `json:"expires_at"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	Kind        string     `json:"kind"`
+	ExtensionID string     `json:"extension_id,omitempty"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	LastUsedIP  *string    `json:"last_used_ip"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 // HasAbility reports whether the token carries ability, or "*".
