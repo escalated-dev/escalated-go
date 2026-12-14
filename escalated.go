@@ -517,7 +517,12 @@ func (e *Escalated) APITokenMiddleware(next http.Handler) http.Handler {
 	rest := next
 	if e.Config.APITokensEnabled {
 		api := strings.TrimRight(e.Config.RoutePrefix, "/") + "/api/"
+		quota := e.Config.GuestRateLimit.Store
+		if quota == nil {
+			quota = middleware.NewMemoryGuestRateLimitStore()
+		}
 		auth := &handlers.APITokenAuth{
+			Quota:     quota,
 			Tokens:    e.APITokens(),
 			Owner:     e.Config.APITokenOwner,
 			HostAgent: e.Config.AgentCheck,
@@ -527,7 +532,7 @@ func (e *Escalated) APITokenMiddleware(next http.Handler) http.Handler {
 				if !ok {
 					return false
 				}
-				for _, root := range []string{"tickets", "departments", "tags"} {
+				for _, root := range []string{"tickets", "departments", "tags", "agents", "auth/validate", "macros", "canned-responses"} {
 					if rest == root || strings.HasPrefix(rest, root+"/") {
 						return true
 					}

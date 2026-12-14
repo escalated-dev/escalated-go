@@ -1,0 +1,32 @@
+name: staff-api-conformance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+      - name: Install the shared HTTP suite
+        run: |
+          git clone https://github.com/escalated-dev/escalated-developer-context.git "$RUNNER_TEMP/ctx"
+          git -C "$RUNNER_TEMP/ctx" checkout 800b3a076aea057a40499d6f471b994f29010501
+          npm ci --prefix "$RUNNER_TEMP/ctx/conformance"
+      - name: Check the staff API, inbound mail, MCP and frontend pages
+        run: |
+          export ESCALATED_CONFORMANCE_DIR="$RUNNER_TEMP/ctx/conformance"
+          go test -count=1 -tags conformance ./router -run '^TestStaffConformance$'

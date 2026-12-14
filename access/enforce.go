@@ -112,7 +112,7 @@ func (e *Enforcer) required(r *http.Request, path string) ([]string, bool, error
 	}
 	route := normalize(path)
 	bulk := compile(staff + "/tickets/bulk").MatchString(route)
-	replies := r.Method == http.MethodPost && compile("/{admin,agent,api}/tickets/*/replies").MatchString(route)
+	replies := r.Method == http.MethodPost && compile("/{admin,agent,api}/tickets/*/{replies,reply}").MatchString(route)
 	if !bulk && !replies && !contains(required, "ticket.edit") {
 		return required, true, nil
 	}

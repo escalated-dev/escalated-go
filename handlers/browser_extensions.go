@@ -231,7 +231,7 @@ func (h *ExtensionHandler) Meta(w http.ResponseWriter, r *http.Request) {
 	if err != nil || !strings.EqualFold(base.Host, r.Host) || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Path != "" || base.RawQuery != "" || base.Fragment != "" {
 		origin = absoluteURL(r, "")
 	}
-	data := map[string]any{"api_version": "1.0", "backend": "go", "features": []string{"tickets.create", "auth.exchange", "auth.revoke"},
+	data := map[string]any{"api_version": "1.0", "backend": "go", "features": []string{"tickets.create", "tickets.updated_since", "tickets.open_filter", "tickets.last_customer_reply_at", "tickets.macro", "macros", "canned_responses", "auth.exchange", "auth.revoke"},
 		"connect_url": origin + h.Pages.path("/agent/connect-extension"), "web_url_template": origin + h.Pages.path("/agent/tickets/{reference}")}
 	token, err := h.Tokens.FindByPlainText(r.Context(), bearerToken(r))
 	if err != nil {

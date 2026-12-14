@@ -139,6 +139,7 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 	macroH := handlers.NewMacroHandler(cfg.DB, macroSvc)
 	cannedSvc := services.NewCannedResponseService(cfg.DB, nil)
 	cannedH := handlers.NewCannedResponseHandler(cfg.DB, cannedSvc)
+	configureStaffAPI(esc, apiH, macroSvc, cannedSvc)
 	savedViewH := handlers.NewSavedViewHandler(s, cfg.UserIDFunc)
 	articleH := handlers.NewArticleHandler(cfg.DB, services.NewArticleService(cfg.DB, nil))
 	webhookH := handlers.NewWebhookHandler(cfg.DB, webhookDispatcher)
@@ -191,6 +192,9 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 			mux.Handle(method+" "+prefix+"/api/mcp", mcpH)
 		}
 	}
+	if cfg.APITokensEnabled {
+		mountStaffAPI(muxGroup{mux, prefix + "/api", apiMW}, apiH)
+	}
 	mux.Handle("GET "+prefix+"/api/tickets", apiMW(http.HandlerFunc(apiH.ListTickets)))
 	mux.Handle("POST "+prefix+"/api/tickets", apiMW(http.HandlerFunc(apiH.CreateTicket)))
 	mux.Handle("GET "+prefix+"/api/tickets/{id}", apiMW(http.HandlerFunc(apiH.ShowTicket)))
@@ -208,7 +212,7 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 	mux.HandleFunc("POST "+prefix+"/api/auth/refresh", authH.Refresh)
 	mux.HandleFunc("GET "+prefix+"/api/auth/me", authH.Me)
 	mux.HandleFunc("PATCH "+prefix+"/api/auth/profile", authH.Profile)
-	mux.HandleFunc("POST "+prefix+"/api/auth/validate", authH.Validate)
+	mux.HandleFunc("POST "+prefix+"/api/auth/validate", apiH.ValidateStaff(authH, cfg.APITokensEnabled))
 
 	// The guest API and the mobile guest API, not mounted with
 	// Config.GuestRoutes off.

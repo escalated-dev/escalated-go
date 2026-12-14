@@ -24195,6 +24195,21 @@
         ]
       },
       {
+        "method": "GET",
+        "pattern": "/support/api/agents",
+        "handler": "handlers.(*APIHandler).StaffAgents-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
         "method": "POST",
         "pattern": "/support/api/auth/login",
         "handler": "handlers.(*AuthHandler).Login-fm",
@@ -24281,7 +24296,7 @@
       {
         "method": "POST",
         "pattern": "/support/api/auth/validate",
-        "handler": "handlers.(*AuthHandler).Validate-fm",
+        "handler": "~ValidateStaff",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -24290,6 +24305,21 @@
           "plugins.(*Host).ShareMiddleware-fm",
           "escalated-go.(*Escalated).RouteListMiddleware-fm",
           "~Inertia"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/api/canned-responses",
+        "handler": "handlers.(*APIHandler).StaffCanned-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
         ]
       },
       {
@@ -24440,6 +24470,21 @@
           "escalated-go.(*Escalated).RouteListMiddleware-fm",
           "~Inertia",
           "~kbPublicGuard"
+        ]
+      },
+      {
+        "method": "GET",
+        "pattern": "/support/api/macros",
+        "handler": "handlers.(*APIHandler).StaffMacros-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
         ]
       },
       {
@@ -24764,6 +24809,21 @@
         ]
       },
       {
+        "method": "DELETE",
+        "pattern": "/support/api/tickets/{id}",
+        "handler": "handlers.(*APIHandler).StaffDelete-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
         "method": "GET",
         "pattern": "/support/api/tickets/{id}",
         "handler": "handlers.(*APIHandler).ShowTicket-fm",
@@ -24810,8 +24870,83 @@
       },
       {
         "method": "POST",
+        "pattern": "/support/api/tickets/{id}/assign",
+        "handler": "handlers.(*APIHandler).StaffAssign-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/api/tickets/{id}/macro",
+        "handler": "handlers.(*APIHandler).StaffMacro-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
+        "method": "PATCH",
+        "pattern": "/support/api/tickets/{id}/priority",
+        "handler": "handlers.(*APIHandler).StaffPriority-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
+        "method": "POST",
         "pattern": "/support/api/tickets/{id}/replies",
         "handler": "handlers.(*APIHandler).CreateReply-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
+        "method": "POST",
+        "pattern": "/support/api/tickets/{id}/reply",
+        "handler": "handlers.(*APIHandler).StaffReply-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireAgentOrAdmin"
+        ]
+      },
+      {
+        "method": "PATCH",
+        "pattern": "/support/api/tickets/{id}/status",
+        "handler": "handlers.(*APIHandler).StaffStatus-fm",
         "middleware": [
           "middleware.InertiaErrorPage",
           "escalated-go.(*Escalated).APITokenMiddleware-fm",
@@ -27067,6 +27202,11 @@
         "pattern": "POST /support/agent/tickets/bulk"
       },
       {
+        "method": "GET",
+        "path": "/support/api/agents",
+        "pattern": "GET /support/api/agents"
+      },
+      {
         "method": "POST",
         "path": "/support/api/auth/login",
         "pattern": "POST /support/api/auth/login"
@@ -27100,6 +27240,11 @@
         "method": "POST",
         "path": "/support/api/auth/validate",
         "pattern": "POST /support/api/auth/validate"
+      },
+      {
+        "method": "GET",
+        "path": "/support/api/canned-responses",
+        "pattern": "GET /support/api/canned-responses"
       },
       {
         "method": "GET",
@@ -27150,6 +27295,11 @@
         "method": "GET",
         "path": "/support/api/kb/categories",
         "pattern": "GET /support/api/kb/categories"
+      },
+      {
+        "method": "GET",
+        "path": "/support/api/macros",
+        "pattern": "GET /support/api/macros"
       },
       {
         "method": "DELETE",
@@ -27257,6 +27407,11 @@
         "pattern": "POST /support/api/tickets"
       },
       {
+        "method": "DELETE",
+        "path": "/support/api/tickets/1",
+        "pattern": "DELETE /support/api/tickets/{id}"
+      },
+      {
         "method": "GET",
         "path": "/support/api/tickets/1",
         "pattern": "GET /support/api/tickets/{id}"
@@ -27273,8 +27428,33 @@
       },
       {
         "method": "POST",
+        "path": "/support/api/tickets/1/assign",
+        "pattern": "POST /support/api/tickets/{id}/assign"
+      },
+      {
+        "method": "POST",
+        "path": "/support/api/tickets/1/macro",
+        "pattern": "POST /support/api/tickets/{id}/macro"
+      },
+      {
+        "method": "PATCH",
+        "path": "/support/api/tickets/1/priority",
+        "pattern": "PATCH /support/api/tickets/{id}/priority"
+      },
+      {
+        "method": "POST",
         "path": "/support/api/tickets/1/replies",
         "pattern": "POST /support/api/tickets/{id}/replies"
+      },
+      {
+        "method": "POST",
+        "path": "/support/api/tickets/1/reply",
+        "pattern": "POST /support/api/tickets/{id}/reply"
+      },
+      {
+        "method": "PATCH",
+        "path": "/support/api/tickets/1/status",
+        "pattern": "PATCH /support/api/tickets/{id}/status"
       },
       {
         "method": "POST",

@@ -384,6 +384,15 @@ func (p *uiPresenter) ticketRow(ctx context.Context, t *models.Ticket) map[strin
 				"created_at":       uiTimeValue(latest.CreatedAt),
 			}
 			row["last_reply_at"] = uiTimeValue(latest.CreatedAt)
+			var customer *models.Reply
+			for _, reply := range replies {
+				if isRequesterReply(t, reply) && (customer == nil || reply.CreatedAt.After(customer.CreatedAt)) {
+					customer = reply
+				}
+			}
+			if customer != nil {
+				row["last_customer_reply_at"] = uiTimeValue(customer.CreatedAt)
+			}
 			row["last_reply_author"] = author
 		}
 	}

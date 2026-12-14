@@ -100,6 +100,7 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 	macroH := handlers.NewMacroHandler(cfg.DB, macroSvc)
 	cannedSvc := services.NewCannedResponseService(cfg.DB, nil)
 	cannedH := handlers.NewCannedResponseHandler(cfg.DB, cannedSvc)
+	configureStaffAPI(esc, apiH, macroSvc, cannedSvc)
 	savedViewH := handlers.NewSavedViewHandler(s, cfg.UserIDFunc)
 	articleH := handlers.NewArticleHandler(cfg.DB, services.NewArticleService(cfg.DB, nil))
 	webhookH := handlers.NewWebhookHandler(cfg.DB, webhookDispatcher)
@@ -194,6 +195,9 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 			// public.
 			r.Group(func(r chi.Router) {
 				r.Use(middleware.RequireAgentOrAdmin(cfg.AgentCheck, cfg.AdminCheck))
+				if cfg.APITokensEnabled {
+					mountStaffAPI(chiGroup{r: r}, apiH)
+				}
 				r.Get("/tickets", apiH.ListTickets)
 				r.Post("/tickets", apiH.CreateTicket)
 				r.Get("/tickets/{id}", apiH.ShowTicket)
@@ -222,7 +226,7 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 			r.Post("/auth/refresh", authH.Refresh)
 			r.Get("/auth/me", authH.Me)
 			r.Patch("/auth/profile", authH.Profile)
-			r.Post("/auth/validate", authH.Validate)
+			r.Post("/auth/validate", apiH.ValidateStaff(authH, cfg.APITokensEnabled))
 
 			// Anonymous (guest) ticket submission + lookup by token.
 			// Creating a ticket needs an email code from /guest/verification;
