@@ -850,10 +850,11 @@ func (e *Escalated) AccessMiddleware(next http.Handler) http.Handler {
 	cfg := e.Config
 	statuses := e.TicketStatuses()
 	enforcer := &access.Enforcer{
-		Prefix:   cfg.RoutePrefix,
-		Features: e.Features,
-		Store:    e.Roles(),
-		UserID:   cfg.UserIDFunc,
+		StaffPermissions: cfg.StaffPermissions,
+		Prefix:           cfg.RoutePrefix,
+		Features:         e.Features,
+		Store:            e.Roles(),
+		UserID:           cfg.UserIDFunc,
 		Status: func(ctx context.Context, value any) (int, bool) {
 			status, _, ok, err := statuses.Resolve(ctx, value)
 			return status, ok && err == nil

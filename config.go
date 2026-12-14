@@ -284,6 +284,11 @@ type Config struct {
 	// issued or used.
 	APITokenOwner handlers.APITokenOwnerFunc
 
+	// StaffPermissions supplies permission slugs for staff REST and MCP
+	// when built-in roles are off. A nil callback keeps the host staff
+	// gate as the only authority. An empty result grants no actions.
+	StaffPermissions func(context.Context, models.UserID) ([]string, error)
+
 	// MCP configures the MCP server agents connect their AI assistants to
 	// ({RoutePrefix}/api/mcp). It is off until an admin turns it on under
 	// Admin > Settings > MCP, and does not need APITokensEnabled. See

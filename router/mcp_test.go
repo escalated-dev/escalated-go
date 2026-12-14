@@ -318,6 +318,30 @@ func TestMCPChecksTheTokenOwnerAndAbility(t *testing.T) {
 	})
 }
 
+func TestHostStaffPermissionsWithRolesOff(t *testing.T) {
+	f := newMCPFixture(t, true, func(cfg *escalated.Config) {
+		cfg.APITokensEnabled = true
+		cfg.StaffPermissions = func(_ context.Context, id models.UserID) ([]string, error) {
+			if id != uiAgent {
+				return nil, fmt.Errorf("unexpected owner %s", id)
+			}
+			return []string{"ticket.view", "ticket.edit"}, nil
+		}
+	})
+	token := f.newToken(t, uiAgent, "", nil, models.APITokenAbilityAgent)
+	tk := f.other
+	f.eachMount(t, func(t *testing.T, h http.Handler) {
+		if rec := bearer(h, http.MethodGet, "/escalated/api/tickets", token, ""); rec.Code != http.StatusOK {
+			t.Errorf("list: %d", rec.Code)
+		}
+		if rec := bearer(h, http.MethodPatch, "/escalated/api/tickets/"+itoa(tk.ID), token, `{"status":"closed"}`); rec.Code != http.StatusForbidden {
+			t.Errorf("close: %d, want 403", rec.Code)
+		}
+	})
+	mcpFailed(t, f.callTool(t, "update_ticket", map[string]any{"reference": tk.Reference, "assign_to_me": true}), "ticket.assign")
+	mcpFailed(t, f.callTool(t, "update_ticket", map[string]any{"reference": tk.Reference, "status": "resolved"}), "ticket.close")
+}
+
 func TestMCPTokensDoNotWorkOnTheRestAPI(t *testing.T) {
 	f := newMCPFixture(t, true, func(cfg *escalated.Config) { cfg.APITokensEnabled = true })
 	adminMade := f.newToken(t, uiAgent, "", nil, models.APITokenAbilityAgent)

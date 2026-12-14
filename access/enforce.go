@@ -22,7 +22,7 @@ type StatusResolver func(ctx context.Context, value any) (status int, ok bool)
 
 // Enforcer requires each admin, agent and staff API route's permission
 // (RoutePermissions) from the signed-in user's roles while roles &
-// permissions is on, and does nothing while it is off.
+// permissions is on. Otherwise staff API routes can use the host resolver.
 //
 // It runs under the route prefix after the API token middleware, so an API
 // token request is checked as the token's owner. The admin and agent gates
@@ -30,23 +30,24 @@ type StatusResolver func(ctx context.Context, value any) (status int, ok bool)
 // top, so both must pass.
 type Enforcer struct {
 	// Prefix is Config.RoutePrefix.
-	Prefix   string
-	Features Features
-	Store    *Store
-	UserID   func(*http.Request) models.UserID
-	Status   StatusResolver
+	Prefix           string
+	Features         Features
+	Store            *Store
+	UserID           func(*http.Request) models.UserID
+	Status           StatusResolver
+	StaffPermissions func(context.Context, models.UserID) ([]string, error)
 	// Logf reports a failure to read permissions. Nil uses the log package.
 	Logf func(format string, args ...any)
 }
 
 // Middleware is the enforcement as net/http middleware.
 func (e *Enforcer) Middleware(next http.Handler) http.Handler {
-	if e == nil || !e.Features.RolesPermissions {
+	if e == nil || (!e.Features.RolesPermissions && e.StaffPermissions == nil) {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, ok := strings.CutPrefix(r.URL.Path, e.Prefix)
-		if !ok || !Governed(path) {
+		if !ok || !Governed(path) || (!e.Features.RolesPermissions && !strings.HasPrefix(normalize(path), "/api/")) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -68,7 +69,11 @@ func (e *Enforcer) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		if len(required) > 0 {
-			granted, err := e.Store.PermissionsOf(r.Context(), uid)
+			resolve := e.StaffPermissions
+			if e.Features.RolesPermissions {
+				resolve = e.Store.PermissionsOf
+			}
+			granted, err := resolve(r.Context(), uid)
 			if err != nil {
 				e.logf("escalated: reading permissions of user %s: %v", uid, err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
