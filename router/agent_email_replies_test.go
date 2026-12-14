@@ -383,7 +383,8 @@ func TestInboundRetryPersistsAcrossServices(t *testing.T) {
 		t.Fatalf("reply count %d, error %v", len(replies), err)
 	}
 	m.MessageID = " "
-	if deliver(m).ReplyID == deliver(m).ReplyID {
+	one, two := deliver(m), deliver(m)
+	if one.ReplyID == 0 || two.ReplyID == 0 || one.ReplyID == two.ReplyID {
 		t.Fatal("unidentified replies must be independent")
 	}
 }

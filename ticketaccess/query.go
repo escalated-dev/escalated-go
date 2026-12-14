@@ -471,7 +471,7 @@ func ExecInsertWith(ctx context.Context, db *sql.DB, after func(*sql.Tx, int64) 
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	res, err := sqldialect.ExecInsertOn(ctx, db, tx, query, args...)
 	if err != nil {
 		return 0, err
