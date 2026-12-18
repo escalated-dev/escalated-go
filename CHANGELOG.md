@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Suppress ticket opening and reply emails during active chats. Resume email for replies after the chat ends.
+
 ## [0.2.17] - 2026-12-14
 
 ### Added
