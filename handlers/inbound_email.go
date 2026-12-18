@@ -3,6 +3,7 @@ package handlers
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -85,6 +86,10 @@ func (h *InboundEmailHandler) Inbound(w http.ResponseWriter, r *http.Request) {
 
 	message, err := parser.Parse(body)
 	if err != nil {
+		if errors.Is(err, email.ErrSESStorage) {
+			writeInboundJSON(w, http.StatusInternalServerError, map[string]string{"error": "stored message unavailable"})
+			return
+		}
 		log.Printf("[InboundEmailHandler] parse failed for %s: %v", adapter, err)
 		writeInboundJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid payload"})
 		return

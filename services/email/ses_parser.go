@@ -1,6 +1,7 @@
 package email
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -50,11 +51,8 @@ func (s *SESSubscriptionConfirmation) Unwrap() error { return ErrSESSubscription
 //
 // Parse extracts the threading metadata (from / to / subject / the
 // Message-ID triple) from commonHeaders and best-effort-decodes the
-// plain text body from the raw MIME content when the SES receipt
-// rule supplies it (action type "SNS" with "BASE64" encoding). For
-// richer MIME handling (HTML body, inline attachments) host apps
-// can embed a MIME parser on top of the InboundMessage.Headers
-// metadata this parser surfaces.
+// body from inline MIME or an explicitly configured SES S3 bucket.
+// As with receipt verdicts, the relay must authenticate SNS before parsing.
 type SESInboundParser struct{}
 
 // Name returns the adapter label — matches the ?adapter= query param
@@ -120,23 +118,24 @@ func (SESInboundParser) Parse(rawPayload interface{}) (InboundMessage, error) {
 		references = headers["References"]
 	}
 
-	// Best-effort body extraction from the base64 content field. The
-	// host must have configured the SES receipt rule with action
-	// type=SNS and encoding=BASE64 for this to be populated; if it's
-	// missing we return an empty body, which the router tolerates.
-	bodyText, bodyHTML := extractSESBody(notification)
+	raw, err := sesContent(notification)
+	if err != nil {
+		return InboundMessage{}, err
+	}
+	bodyText, bodyHTML, attachments := extractSESBody(raw)
 
 	return InboundMessage{
-		FromEmail:  fromEmail,
-		FromName:   fromName,
-		ToEmail:    toEmail,
-		Subject:    subject,
-		BodyText:   bodyText,
-		BodyHTML:   bodyHTML,
-		MessageID:  messageID,
-		InReplyTo:  inReplyTo,
-		References: references,
-		Headers:    headers,
+		FromEmail:   fromEmail,
+		FromName:    fromName,
+		ToEmail:     toEmail,
+		Subject:     subject,
+		BodyText:    bodyText,
+		BodyHTML:    bodyHTML,
+		MessageID:   messageID,
+		InReplyTo:   inReplyTo,
+		References:  references,
+		Headers:     headers,
+		Attachments: attachments,
 		// The receipt verdicts, from the notification AWS signs. Any
 		// Authentication-Results header inside the message is not read.
 		Authentication: sesAuthentication(notification, mailObj),
@@ -208,24 +207,30 @@ func extractSESHeaders(mailObj map[string]interface{}) map[string]string {
 	return out
 }
 
-// extractSESBody best-effort decodes the base64 `content` field and
-// extracts text/plain + text/html parts. SES only populates this
-// when the receipt rule action is configured with full content
-// delivery (type=SNS, encoding=BASE64). Returns ("", "") when the
-// field is absent, malformed, or multipart parsing fails.
-func extractSESBody(notification map[string]interface{}) (string, string) {
-	contentB64 := stringAt(notification, "content")
-	if contentB64 == "" {
-		return "", ""
+func sesContent(notification map[string]any) ([]byte, error) {
+	receipt, _ := notification["receipt"].(map[string]any)
+	action, _ := receipt["action"].(map[string]any)
+	if content := stringAt(notification, "content"); content != "" {
+		if strings.EqualFold(stringAt(action, "encoding"), "UTF-8") {
+			return []byte(content), nil
+		}
+		raw, err := base64.StdEncoding.DecodeString(content)
+		if err != nil {
+			return nil, nil
+		}
+		return raw, nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(contentB64)
-	if err != nil {
-		return "", ""
+	if stringAt(action, "type") == "S3" {
+		return sesStoredMessage(action)
 	}
+	return nil, nil
+}
 
-	msg, err := mail.ReadMessage(strings.NewReader(string(raw)))
+func extractSESBody(raw []byte) (string, string, []InboundAttachment) {
+	var attachments []InboundAttachment
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
 	if err != nil {
-		return "", ""
+		return "", "", nil
 	}
 
 	contentType := msg.Header.Get("Content-Type")
@@ -233,7 +238,7 @@ func extractSESBody(notification map[string]interface{}) (string, string) {
 	if err != nil {
 		// Treat unparseable Content-Type as plain text.
 		body, _ := io.ReadAll(msg.Body)
-		return string(body), ""
+		return string(body), "", nil
 	}
 
 	if !strings.HasPrefix(mediaType, "multipart/") {
@@ -242,14 +247,14 @@ func extractSESBody(notification map[string]interface{}) (string, string) {
 			body = decodeQuotedPrintable(body)
 		}
 		if strings.EqualFold(mediaType, "text/html") {
-			return "", string(body)
+			return "", string(body), nil
 		}
-		return string(body), ""
+		return string(body), "", nil
 	}
 
 	boundary, ok := params["boundary"]
 	if !ok || boundary == "" {
-		return "", ""
+		return "", "", nil
 	}
 
 	var text, html string
@@ -268,6 +273,17 @@ func extractSESBody(notification map[string]interface{}) (string, string) {
 			partBody = decodeQuotedPrintable(partBody)
 		}
 
+		if strings.EqualFold(part.Header.Get("Content-Transfer-Encoding"), "base64") {
+			decoded, err := base64.StdEncoding.DecodeString(string(partBody))
+			if err != nil {
+				continue
+			}
+			partBody = decoded
+		}
+		if name := part.FileName(); name != "" {
+			attachments = append(attachments, InboundAttachment{Name: name, ContentType: partType, Content: partBody, SizeBytes: int64(len(partBody))})
+			continue
+		}
 		switch {
 		case strings.EqualFold(partType, "text/plain") && text == "":
 			text = string(partBody)
@@ -275,7 +291,7 @@ func extractSESBody(notification map[string]interface{}) (string, string) {
 			html = string(partBody)
 		}
 	}
-	return text, html
+	return text, html, attachments
 }
 
 func isQuotedPrintable(header string) bool {
