@@ -12,6 +12,33 @@ import (
 
 type hostKey struct{}
 
+func TestTicketMailOnlyAfterChatEnds(t *testing.T) {
+	mailer := &ctxMailer{}
+	n := &Notifier{
+		Mailer: mailer,
+		Sync:   true,
+		UserEmail: func(_ context.Context, id models.UserID) (string, error) {
+			return string(id) + "@example.test", nil
+		},
+	}
+	channel := models.ChannelChat
+	customer, agent := models.UserID("1"), models.UserID("2")
+	ticket := &models.Ticket{ID: 1, Reference: "CHAT-1", Channel: &channel, Status: models.StatusLive, RequesterID: &customer, AssignedTo: &agent}
+	n.TicketCreated(ticket)
+	n.ReplyCreated(ticket, &models.Reply{ID: 1, AuthorID: &customer, Body: "Hello"})
+	n.ReplyCreated(ticket, &models.Reply{ID: 2, AuthorID: &agent, Body: "Hi"})
+	if len(mailer.sent) != 0 {
+		t.Fatalf("unexpected chat emails: %v", mailer.sent)
+	}
+
+	ended := time.Now()
+	ticket.ChatEndedAt = &ended
+	n.ReplyCreated(ticket, &models.Reply{ID: 3, AuthorID: &agent, Body: "Follow up"})
+	if len(mailer.sent) != 1 {
+		t.Fatalf("expected one follow-up, got %v", mailer.sent)
+	}
+}
+
 // ctxMailer records, for each message, the host value its context carried
 // and whether the context was already cancelled.
 type ctxMailer struct {

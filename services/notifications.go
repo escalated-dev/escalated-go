@@ -135,6 +135,9 @@ func (n *Notifier) TicketCreated(t *models.Ticket) {
 // context of the change: its values (not its cancellation) reach the
 // recipient lookups (UserEmail, the ticket access check) and Mailer.SendMail.
 func (n *Notifier) TicketCreatedContext(ctx context.Context, t *models.Ticket) {
+	if t.IsChatActive() {
+		return
+	}
 	var to []notifyTarget
 	if r, ok := requesterTarget(t); ok {
 		to = append(to, r)
@@ -155,7 +158,7 @@ func (n *Notifier) ReplyCreated(t *models.Ticket, r *models.Reply) {
 // ReplyCreatedContext emails about a public reply. A reply with no author is
 // the guest requester's own. ctx is as for TicketCreatedContext.
 func (n *Notifier) ReplyCreatedContext(ctx context.Context, t *models.Ticket, r *models.Reply) {
-	if r == nil || r.IsInternal {
+	if r == nil || r.IsInternal || t.IsChatActive() {
 		return
 	}
 	var to []notifyTarget
