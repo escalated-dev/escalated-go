@@ -237,3 +237,21 @@ In `services/email`: `BuildAgentReplyTo`, `VerifyAgentReplyTo`,
 `EvaluateSenderAuthentication`, `StripQuotedText` / `StripQuotedHTML`,
 `ReplySettings` (setting key, config field and default for every option),
 and `InboundEmailService.processAgentReply` (the checks above).
+
+## SES mail stored in S3
+
+Keep SNS signature and topic validation on the relay before it adds the inbound secret.
+For an SES receipt rule that stores raw MIME in S3, send its notifications to the
+configured SNS topic. Restrict who can publish to that topic. Grant the reader
+`s3:GetObject` only on the mail prefix. Use a dedicated bucket with no unrelated
+files. The reader expects raw MIME and cannot decrypt SES client-side encryption.
+
+Set `ESCALATED_SES_S3_BUCKET` to that exact bucket and `ESCALATED_SES_S3_REGION`
+to its region. Use `ESCALATED_SES_S3_KEY`, `ESCALATED_SES_S3_SECRET` and optionally
+`ESCALATED_SES_S3_SESSION_TOKEN`, or the standard `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`. Keep credentials outside source control.
+
+Inline content takes precedence. With no bucket or a different bucket, the
+adapter makes no S3 request and retains its previous behavior. For the configured
+bucket, a failed, incomplete, empty or oversized read (over 40 MiB) returns HTTP
+500 so SNS can retry before a ticket is created.
