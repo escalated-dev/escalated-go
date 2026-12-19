@@ -7,13 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.18] - 2026-12-19
+
 ### Added
 
-- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](docs/agent-email-replies.md#ses-mail-stored-in-s3).
+- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](https://github.com/escalated-dev/escalated-go/blob/v0.2.18/docs/agent-email-replies.md#ses-mail-stored-in-s3).
 
 ### Fixed
 
 - Suppress ticket opening and reply emails during active chats. Resume email for replies after the chat ends.
+
+### Upgrading
+
+- This patch adds no database migrations.
+- Use `@escalated-dev/escalated` 0.12.14 or later for shared pages.
+- The inbound relay must verify SNS signatures. The host staff resolver controls token access after deactivation. Attachments accept no API bearer tokens. Mention recipients are checked against the staff resolver when configured. An internal note sends no ticket email.
+- Go keeps its host notification configuration. The `notify_agents_by_email` and `notify_requesters_by_email` switches apply to ports exposing them. Go workflow `send_notification` logs the action for the host.
+- S3 retrieval stays off unless you configure a bucket. Allow the reader to access only the mail prefix.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Each has its own admin setting.
 
 ## [0.2.17] - 2026-12-14
 
