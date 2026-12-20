@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Read inline SES mail sent with UTF-8 encoding (`UTF8`), or with no encoding as in the SES sample notification, as raw MIME. Only base64 content is decoded, so these messages no longer arrive without a body.
+
 ## [0.2.18] - 2026-12-19
 
 ### Added

@@ -47,7 +47,8 @@ func (s *SESSubscriptionConfirmation) Unwrap() error { return ErrSESSubscription
 //     host must GET to activate the subscription.
 //   - Type: "Notification" — the actual inbound delivery. The inner
 //     Message is a JSON-encoded SES notification with mail.commonHeaders
-//     and optionally a base64-encoded raw MIME content field.
+//     and optionally a raw MIME content field (base64 when the SNS action's
+//     encoding is BASE64).
 //
 // Parse extracts the threading metadata (from / to / subject / the
 // Message-ID triple) from commonHeaders and best-effort-decodes the
@@ -211,19 +212,27 @@ func sesContent(notification map[string]any) ([]byte, error) {
 	receipt, _ := notification["receipt"].(map[string]any)
 	action, _ := receipt["action"].(map[string]any)
 	if content := stringAt(notification, "content"); content != "" {
-		if strings.EqualFold(stringAt(action, "encoding"), "UTF-8") {
-			return []byte(content), nil
-		}
-		raw, err := base64.StdEncoding.DecodeString(content)
-		if err != nil {
-			return nil, nil
-		}
-		return raw, nil
+		return sesInlineContent(content, stringAt(action, "encoding")), nil
 	}
 	if stringAt(action, "type") == "S3" {
 		return sesStoredMessage(action)
 	}
 	return nil, nil
+}
+
+// sesInlineContent returns the raw MIME of an SNS action notification. The
+// action's encoding is "BASE64" or "UTF8" (the default); the sample
+// notification in the SES documentation has none and carries raw MIME.
+// Base64 is decoded; anything else is raw MIME, except that content with no
+// encoding which is entirely valid base64 is still decoded, as earlier
+// releases did.
+func sesInlineContent(content, encoding string) []byte {
+	if encoding == "" || strings.EqualFold(encoding, "BASE64") {
+		if raw, err := base64.StdEncoding.DecodeString(content); err == nil {
+			return raw
+		}
+	}
+	return []byte(content)
 }
 
 func extractSESBody(raw []byte) (string, string, []InboundAttachment) {
