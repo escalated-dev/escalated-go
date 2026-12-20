@@ -135,6 +135,49 @@ func TestSESInboundParser_Notification_DecodesPlainTextBody(t *testing.T) {
 	}
 }
 
+// The SNS action's encoding is "UTF8" (the default) or "BASE64"; the sample
+// notification in the SES documentation carries raw MIME and no encoding.
+func TestSESInboundParser_Notification_ReadsInlineUTF8Content(t *testing.T) {
+	rawMime := "From: alice@example.com\r\nSubject: Hi\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nCafé body"
+	actions := []map[string]any{
+		{"type": "SNS", "encoding": "UTF8"},
+		{"type": "SNS", "encoding": "UTF-8"},
+		{"type": "SNS"},
+	}
+	for _, action := range actions {
+		messageJSON, _ := json.Marshal(map[string]any{
+			"mail":    map[string]any{},
+			"receipt": map[string]any{"action": action},
+			"content": rawMime,
+		})
+		msg, err := (SESInboundParser{}).Parse(map[string]any{"Type": "Notification", "Message": string(messageJSON)})
+		if err != nil {
+			t.Fatalf("%v: Parse err = %v", action, err)
+		}
+		if msg.BodyText != "Café body" {
+			t.Errorf("%v: BodyText = %q", action, msg.BodyText)
+		}
+	}
+}
+
+func TestSESInboundParser_Notification_DecodesBase64Encoding(t *testing.T) {
+	rawMime := "From: alice@example.com\r\nContent-Type: text/plain\r\n\r\nEncoded body"
+	for _, encoding := range []string{"BASE64", "Base64"} {
+		messageJSON, _ := json.Marshal(map[string]any{
+			"mail":    map[string]any{},
+			"receipt": map[string]any{"action": map[string]any{"type": "SNS", "encoding": encoding}},
+			"content": base64.StdEncoding.EncodeToString([]byte(rawMime)),
+		})
+		msg, err := (SESInboundParser{}).Parse(map[string]any{"Type": "Notification", "Message": string(messageJSON)})
+		if err != nil {
+			t.Fatalf("%s: Parse err = %v", encoding, err)
+		}
+		if msg.BodyText != "Encoded body" {
+			t.Errorf("%s: BodyText = %q", encoding, msg.BodyText)
+		}
+	}
+}
+
 func TestSESInboundParser_Notification_DecodesMultipartBody(t *testing.T) {
 	boundary := "boundary-abc"
 	rawMime := "From: alice@example.com\r\n" +
