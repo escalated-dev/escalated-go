@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -181,6 +182,11 @@ func (h *APIHandler) StaffMacro(w http.ResponseWriter, r *http.Request) {
 		staffError(w, 503)
 		return
 	}
+	id, ok := staffInteger(in["macro_id"])
+	if !ok {
+		staffInvalid(w, "macro_id")
+		return
+	}
 	uid := h.userID(r)
 	items, err := h.Macros.ListForAgent(uid)
 	if err != nil {
@@ -188,7 +194,7 @@ func (h *APIHandler) StaffMacro(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, m := range items {
-		if strconv.FormatInt(m.ID, 10) != fmt.Sprint(in["macro_id"]) {
+		if m.ID != id {
 			continue
 		}
 		if !h.allowMacro(w, r, m) {
@@ -198,10 +204,26 @@ func (h *APIHandler) StaffMacro(w http.ResponseWriter, r *http.Request) {
 			staffError(w, 500)
 			return
 		}
-		writeJSON(w, 200, map[string]string{"message": "Applied " + m.Name + "."})
+		writeJSON(w, 200, map[string]string{"message": `Macro "` + m.Name + `" applied.`})
 		return
 	}
-	staffInvalid(w, "macro_id")
+	// Unknown, or neither shared nor the caller's: the same 404 either way.
+	staffError(w, 404)
+}
+
+// staffInteger reads a JSON integer, or a string of digits, from a decoded body.
+func staffInteger(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		if n != math.Trunc(n) || n < math.MinInt64 || n > math.MaxInt64 {
+			return 0, false
+		}
+		return int64(n), true
+	case string:
+		id, err := strconv.ParseInt(n, 10, 64)
+		return id, err == nil
+	}
+	return 0, false
 }
 
 // Check the entire plan before dispatch so a denied step cannot leave partial writes.
