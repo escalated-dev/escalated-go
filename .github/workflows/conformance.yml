@@ -24,7 +24,7 @@ jobs:
       - name: Install the shared HTTP suite
         run: |
           git clone https://github.com/escalated-dev/escalated-developer-context.git "$RUNNER_TEMP/ctx"
-          git -C "$RUNNER_TEMP/ctx" checkout d6c2a3e9d0258ccb3c09b1c3aaed7bba7d24d770
+          git -C "$RUNNER_TEMP/ctx" checkout 8aab0ec2cf51a0f0e5fbc9f825e624d818b6bacd
           npm ci --prefix "$RUNNER_TEMP/ctx/conformance"
       - name: Check the staff API, inbound mail, MCP and frontend pages
         run: |
