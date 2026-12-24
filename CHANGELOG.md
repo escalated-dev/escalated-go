@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Read inline SES mail sent with UTF-8 encoding (`UTF8`), or with no encoding as in the SES sample notification, as raw MIME. Only base64 content is decoded, so these messages no longer arrive without a body.
 - Staff API `POST /tickets/{reference}/macro` now answers `Macro "<name>" applied.` as staff API contract v1 says. An unknown macro, or one that is neither shared nor yours, is 404 instead of 422. A missing or non-integer `macro_id` is still 422.
+- The Docker demo builds with Go 1.26. Its `golang:1.22` image could not build the library, which needs Go 1.26.9.
+
+### Security
+
+- `go.mod` sets `toolchain go1.26.12`, so builds of this repo use a Go release with the current standard library fixes. The `go 1.26.9` minimum is unchanged, and the toolchain line has no effect on apps that depend on the library.
+- The Docker demo host app (`docker/host-app`) now has a `go.sum` and a `replace` to the repository root, so its dependencies can be checked for vulnerabilities.
 
 ## [0.2.18] - 2026-12-19
 

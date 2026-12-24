@@ -2,6 +2,8 @@ module github.com/escalated-dev/escalated-go
 
 go 1.26.9
 
+toolchain go1.26.12
+
 require (
 	github.com/beevik/etree v1.8.1
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10
