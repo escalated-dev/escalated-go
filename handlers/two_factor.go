@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -158,8 +159,13 @@ func (h *TwoFactorHandler) Disable(w http.ResponseWriter, r *http.Request) {
 	if !h.allowAttempt(w, uid) {
 		return
 	}
-	code, recovery, notString, err := readCodes(r)
+	code, recovery, notString, err := readCodes(w, r)
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "invalid input", http.StatusBadRequest)
 		return
 	}
@@ -191,30 +197,41 @@ func (h *TwoFactorHandler) Disable(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// readCodes reads code and recovery_code. notString names one that a JSON
-// body sent as something other than a string; both are then empty.
-func readCodes(r *http.Request) (code, recovery, notString string, err error) {
-	var body []byte
-	if r.Body != nil {
-		if body, err = io.ReadAll(r.Body); err != nil {
+// maxCodesBody is ample for the two short fields Disable reads.
+const maxCodesBody = 8 << 10
+
+// readCodes reads code and recovery_code from a form or a JSON object.
+// notString names one that JSON sent as something other than a string; both
+// are then empty.
+func readCodes(w http.ResponseWriter, r *http.Request) (code, recovery, notString string, err error) {
+	if r.Body == nil {
+		return "", "", "", nil
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxCodesBody)
+	switch ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct {
+	case "application/x-www-form-urlencoded", "multipart/form-data":
+		in, err := readInput(r)
+		if err != nil {
 			return "", "", "", err
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
+		return strings.TrimSpace(in.Get("code")), strings.TrimSpace(in.Get("recovery_code")), "", nil
 	}
-	in, err := readInput(r)
-	if err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil || len(bytes.TrimSpace(body)) == 0 {
 		return "", "", "", err
 	}
-	// Form bodies are not JSON objects, so they have no mismatched field.
 	var sent struct {
 		Code     string `json:"code"`
 		Recovery string `json:"recovery_code"`
 	}
-	var mismatch *json.UnmarshalTypeError
-	if errors.As(json.Unmarshal(body, &sent), &mismatch) && mismatch.Field != "" {
-		return "", "", mismatch.Field, nil
+	if err := json.Unmarshal(body, &sent); err != nil {
+		var mismatch *json.UnmarshalTypeError
+		if errors.As(err, &mismatch) && mismatch.Field != "" {
+			return "", "", mismatch.Field, nil
+		}
+		return "", "", "", err
 	}
-	return strings.TrimSpace(in.Get("code")), strings.TrimSpace(in.Get("recovery_code")), "", nil
+	return strings.TrimSpace(sent.Code), strings.TrimSpace(sent.Recovery), "", nil
 }
 
 // allowAttempt counts an attempt to enter a code, and answers 429 past the

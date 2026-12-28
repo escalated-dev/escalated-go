@@ -42,6 +42,9 @@ type Enrolment struct {
 	RecoveryCodes []string
 	Confirmed     bool
 	LastUsedStep  *int64
+
+	// sealedCodes is the recovery_codes value RecoveryCodes was read from.
+	sealedCodes string
 }
 
 // TwoFactor stores enrolments in the two_factors table, with the TOTP
@@ -119,6 +122,7 @@ func (t *TwoFactor) Find(ctx context.Context, userID models.UserID) (*Enrolment,
 		if err := json.Unmarshal(plain, &e.RecoveryCodes); err != nil {
 			return nil, err
 		}
+		e.sealedCodes = codes.String
 	}
 	return &e, nil
 }
@@ -231,7 +235,9 @@ func (t *TwoFactor) VerifyAndConsume(ctx context.Context, e *Enrolment, code str
 }
 
 // UseRecoveryCode signs in with a recovery code: true when it matches one,
-// which is then removed.
+// which is then removed. The update applies only while the stored codes are
+// the ones e was read with, so a code works once, also for two requests at
+// the same moment.
 func (t *TwoFactor) UseRecoveryCode(ctx context.Context, e *Enrolment, code string) (bool, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if code == "" || e == nil {
@@ -247,10 +253,16 @@ func (t *TwoFactor) UseRecoveryCode(ctx context.Context, e *Enrolment, code stri
 		if err != nil {
 			return false, err
 		}
-		if _, err := t.conn().ExecContext(ctx, t.q("UPDATE "+t.table()+" SET recovery_codes = ?, updated_at = ? WHERE id = ?"), sealed, t.now().UTC(), e.ID); err != nil {
+		res, err := t.conn().ExecContext(ctx, t.q("UPDATE "+t.table()+" SET recovery_codes = ?, updated_at = ? WHERE id = ? AND recovery_codes = ?"), sealed, t.now().UTC(), e.ID, e.sealedCodes)
+		if err != nil {
 			return false, err
 		}
-		e.RecoveryCodes = left
+		// Sealing never gives the same value twice, so databases that count
+		// changed rows and those that count matched rows agree.
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return false, err
+		}
+		e.RecoveryCodes, e.sealedCodes = left, sealed
 		return true, nil
 	}
 	return false, nil

@@ -2,6 +2,7 @@ package router_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"github.com/pquerna/otp/totp"
 
 	escalated "github.com/escalated-dev/escalated-go"
+	"github.com/escalated-dev/escalated-go/access"
 	"github.com/escalated-dev/escalated-go/handlers"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/router"
@@ -121,6 +123,20 @@ func secretOf(t *testing.T, uri string) string {
 func nowCode(secret string) string {
 	code, _ := totp.GenerateCode(secret, time.Now())
 	return code
+}
+
+// wrongCode is a six-digit code that is not valid at any step near now.
+func wrongCode(secret string) string {
+	valid := map[string]bool{}
+	for step := -4; step <= 4; step++ {
+		code, _ := totp.GenerateCode(secret, time.Now().Add(time.Duration(step)*30*time.Second))
+		valid[code] = true
+	}
+	for i := 0; ; i++ {
+		if code := fmt.Sprintf("%06d", i); !valid[code] {
+			return code
+		}
+	}
 }
 
 func wantLocation(t *testing.T, rec *httptest.ResponseRecorder, what, to string) {
@@ -234,7 +250,7 @@ func TestTwoFactorChallengesEnrolledStaff(t *testing.T) {
 			hasKeys(t, "challenge", page.Props, "error")
 
 			// A wrong code is an error on code.
-			wrong := pageOf(t, agent.post("/escalated/two-factor/challenge", `{"code":"000000"}`))
+			wrong := pageOf(t, agent.post("/escalated/two-factor/challenge", `{"code":"`+wrongCode(secret)+`"}`))
 			hasKeys(t, "errors", obj(t, wrong.Props, "errors"), "code")
 
 			// A valid code returns to the page asked for.
@@ -290,22 +306,22 @@ func TestTwoFactorRecoveryCodesWorkOnce(t *testing.T) {
 
 func TestTwoFactorVerifyIsThrottled(t *testing.T) {
 	f := newUIFixture(t, twoFactorOn(true))
-	enrol(t, f.esc, uiAgent)
+	secret, _ := enrol(t, f.esc, uiAgent)
 	// Both routers share the limit: it is the Escalated's.
 	mounts := f.mounts()
 	for i := 0; i < 5; i++ {
 		h := mounts[map[bool]string{true: "chi", false: "stdlib"}[i%2 == 0]]
-		if rec := newBrowser(h, uiAgent, "agent", "s1").post("/escalated/two-factor/challenge", `{"code":"000000"}`); rec.Code == http.StatusTooManyRequests {
+		if rec := newBrowser(h, uiAgent, "agent", "s1").post("/escalated/two-factor/challenge", `{"code":"`+wrongCode(secret)+`"}`); rec.Code == http.StatusTooManyRequests {
 			t.Fatalf("attempt %d throttled", i+1)
 		}
 	}
-	rec := newBrowser(mounts["chi"], uiAgent, "agent", "s1").post("/escalated/two-factor/challenge", `{"code":"000000"}`)
+	rec := newBrowser(mounts["chi"], uiAgent, "agent", "s1").post("/escalated/two-factor/challenge", `{"code":"`+wrongCode(secret)+`"}`)
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
 		t.Errorf("6th attempt: %d (Retry-After %q)", rec.Code, rec.Header().Get("Retry-After"))
 	}
 	// Per user: someone else is not held up.
-	enrol(t, f.esc, "903")
-	if rec := newBrowser(mounts["chi"], "903", "agent", "s9").post("/escalated/two-factor/challenge", `{"code":"000000"}`); rec.Code == http.StatusTooManyRequests {
+	secret, _ = enrol(t, f.esc, "903")
+	if rec := newBrowser(mounts["chi"], "903", "agent", "s9").post("/escalated/two-factor/challenge", `{"code":"`+wrongCode(secret)+`"}`); rec.Code == http.StatusTooManyRequests {
 		t.Error("another user was throttled")
 	}
 }
@@ -336,7 +352,7 @@ func TestTwoFactorDisableNeedsACode(t *testing.T) {
 			for body, field := range map[string]string{
 				"":                                      "code",
 				`{"code":"","recovery_code":""}`:        "code",
-				`{"code":"000000"}`:                     "code",
+				`{"code":"wrong"}`:                      "code",
 				`{"recovery_code":"AAAAAAAA-AAAAAAAA"}`: "recovery_code",
 				`{"code":123456}`:                       "code",
 				`{"code":{"a":"b"}}`:                    "code",
@@ -365,6 +381,107 @@ func TestTwoFactorDisableNeedsACode(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTwoFactorDisableRefusesAWrongCode(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	b := passed(t, f.mounts()["chi"], codes)
+	hasKeys(t, "errors", obj(t, pageOf(t, b.post(disablePath, `{"code":"`+wrongCode(secret)+`"}`)).Props, "errors"), "code")
+	if !enrolled(t, f) {
+		t.Error("a wrong code removed the enrolment")
+	}
+}
+
+func TestTwoFactorDisableRefusesAMalformedBody(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	b := passed(t, f.mounts()["chi"], codes)
+	valid := `{"code":"` + nowCode(secret) + `"}`
+	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
+	for _, c := range []struct {
+		what, body string
+		headers    map[string]string
+		status     int
+	}{
+		{"a trailing value", valid + `{}`, nil, http.StatusBadRequest},
+		{"a syntax error", valid[:len(valid)-1], nil, http.StatusBadRequest},
+		{"an oversized body", valid + strings.Repeat(" ", 8<<10), nil, http.StatusRequestEntityTooLarge},
+		{"an oversized form", "code=" + strings.Repeat("1", 8<<10), form, http.StatusRequestEntityTooLarge},
+	} {
+		if rec := b.do(http.MethodPost, disablePath, c.body, c.headers); rec.Code != c.status {
+			t.Errorf("%s: %d, want %d", c.what, rec.Code, c.status)
+		}
+		if !enrolled(t, f) {
+			t.Fatalf("%s removed the enrolment", c.what)
+		}
+	}
+}
+
+func TestTwoFactorDisableAcceptsAForm(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	b := passed(t, f.mounts()["chi"], codes)
+	rec := b.do(http.MethodPost, disablePath, "code="+nowCode(secret), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	wantLocation(t, rec, "form", "/escalated/admin/settings/two-factor")
+	if enrolled(t, f) {
+		t.Error("a valid code in a form did not remove the enrolment")
+	}
+}
+
+func TestTwoFactorRecoveryCodeRefusedForAStaleEnrolment(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	_, codes := enrol(t, f.esc, uiAgent)
+	ctx, service := context.Background(), f.esc.TwoFactor()
+	const requests = 4
+	read := make([]*access.Enrolment, requests+1)
+	for i := range read {
+		var err error
+		if read[i], err = service.Find(ctx, uiAgent); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Each request read the enrolment before any of them used the code.
+	results := make(chan bool, requests)
+	for _, e := range read[:requests] {
+		go func() {
+			ok, err := service.UseRecoveryCode(ctx, e, codes[0])
+			if err != nil {
+				t.Error(err)
+			}
+			results <- ok
+		}()
+	}
+	used := 0
+	for range requests {
+		if <-results {
+			used++
+		}
+	}
+	if used != 1 {
+		t.Errorf("one recovery code was accepted %d times", used)
+	}
+	if ok, err := service.UseRecoveryCode(ctx, read[requests], codes[0]); err != nil || ok {
+		t.Errorf("a used code with a stale enrolment: %v %v", ok, err)
+	}
+
+	fresh, err := service.Find(ctx, uiAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One enrolment can use several codes in a row.
+	for _, code := range codes[1:3] {
+		if ok, err := service.UseRecoveryCode(ctx, fresh, code); err != nil || !ok {
+			t.Errorf("a new code: %v %v", ok, err)
+		}
+	}
+	if err := service.Disable(ctx, uiAgent); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := service.UseRecoveryCode(ctx, fresh, codes[3]); err != nil || ok {
+		t.Errorf("a code of a deleted enrolment: %v %v", ok, err)
 	}
 }
 
@@ -426,7 +543,7 @@ func TestTwoFactorDisableSharesTheChallengeLimit(t *testing.T) {
 	secret, codes := enrol(t, f.esc, uiAgent)
 	b := passed(t, f.mounts()["chi"], codes) // the first attempt
 	for i := 2; i <= 5; i++ {
-		if rec := b.post(disablePath, `{"code":"000000"}`); rec.Code == http.StatusTooManyRequests {
+		if rec := b.post(disablePath, `{"code":"`+wrongCode(secret)+`"}`); rec.Code == http.StatusTooManyRequests {
 			t.Fatalf("attempt %d throttled", i)
 		}
 	}
@@ -510,7 +627,7 @@ func TestTwoFactorAgentsEnrolThroughTheScreen(t *testing.T) {
 				t.Error("the TOTP secret is stored in the clear")
 			}
 
-			bad := pageOf(t, b.post("/escalated/admin/settings/two-factor/confirm", `{"code":"000000"}`))
+			bad := pageOf(t, b.post("/escalated/admin/settings/two-factor/confirm", `{"code":"`+wrongCode(secret)+`"}`))
 			hasKeys(t, "errors", obj(t, bad.Props, "errors"), "code")
 			confirmed := pageOf(t, b.post("/escalated/admin/settings/two-factor/confirm", `{"code":"`+nowCode(secret)+`"}`))
 			flash := obj(t, confirmed.Props, "flash")
