@@ -47,7 +47,8 @@ type TwoFactorGate struct {
 	limiter *attempts
 }
 
-// VerifyAttemptsPerMinute is the challenge's limit per user.
+// VerifyAttemptsPerMinute is the limit per user, shared by the challenge and
+// turning two-factor off.
 const VerifyAttemptsPerMinute = 5
 
 // ChallengePath and EnrolmentPath are under the route prefix.
@@ -165,7 +166,7 @@ func (g *TwoFactorGate) TakeIntended(w http.ResponseWriter, r *http.Request) str
 	return c.Value
 }
 
-// AllowVerify counts a challenge attempt for uid: false (with how long to
+// AllowVerify counts an attempt to enter a code for uid: false (with how long to
 // wait) past VerifyAttemptsPerMinute.
 func (g *TwoFactorGate) AllowVerify(uid models.UserID) (bool, time.Duration) {
 	if g.limiter == nil {

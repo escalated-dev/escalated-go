@@ -653,6 +653,7 @@
         },
         "Escalated/Admin/Settings/TwoFactor": {
             "props": [
+                "disable_requires_code",
                 "enabled",
                 "pending",
                 "required"

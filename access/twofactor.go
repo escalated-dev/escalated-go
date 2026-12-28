@@ -57,6 +57,16 @@ type TwoFactor struct {
 	Issuer string
 	// Now is the clock (tests). Nil is time.Now.
 	Now func() time.Time
+
+	// tx runs the statements while DisableWithCode is checking a code.
+	tx *sql.Tx
+}
+
+func (t *TwoFactor) conn() sqldialect.Execer {
+	if t.tx != nil {
+		return t.tx
+	}
+	return t.DB
 }
 
 func (t *TwoFactor) table() string { return t.Prefix + "two_factors" }
@@ -80,7 +90,7 @@ func (t *TwoFactor) Find(ctx context.Context, userID models.UserID) (*Enrolment,
 	var verified sql.NullTime
 	var enabled bool
 	var step sql.NullInt64
-	err := t.DB.QueryRowContext(ctx, t.q("SELECT id, user_id, secret, recovery_codes, is_enabled, verified_at, last_used_step FROM "+t.table()+
+	err := t.conn().QueryRowContext(ctx, t.q("SELECT id, user_id, secret, recovery_codes, is_enabled, verified_at, last_used_step FROM "+t.table()+
 		" WHERE user_id = ? ORDER BY id DESC LIMIT 1"), string(userID)).
 		Scan(&e.ID, &e.UserID, &secret, &codes, &enabled, &verified, &step)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -155,7 +165,7 @@ func (t *TwoFactor) Setup(ctx context.Context, userID models.UserID, accountName
 		return "", nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, t.q("DELETE FROM "+t.table()+" WHERE user_id = ? AND (is_enabled = ? OR verified_at IS NULL)"), string(userID), false); err != nil {
+	if err := t.deletePending(ctx, tx, userID); err != nil {
 		return "", nil, err
 	}
 	now := t.now().UTC()
@@ -166,6 +176,11 @@ func (t *TwoFactor) Setup(ctx context.Context, userID models.UserID, accountName
 	return key.URL(), codes, tx.Commit()
 }
 
+func (t *TwoFactor) deletePending(ctx context.Context, on sqldialect.Execer, userID models.UserID) error {
+	_, err := on.ExecContext(ctx, t.q("DELETE FROM "+t.table()+" WHERE user_id = ? AND (is_enabled = ? OR verified_at IS NULL)"), string(userID), false)
+	return err
+}
+
 // Confirm checks a code against the pending enrolment and confirms it.
 func (t *TwoFactor) Confirm(ctx context.Context, e *Enrolment, code string) (bool, error) {
 	ok, err := t.VerifyAndConsume(ctx, e, code)
@@ -173,7 +188,7 @@ func (t *TwoFactor) Confirm(ctx context.Context, e *Enrolment, code string) (boo
 		return ok, err
 	}
 	now := t.now().UTC()
-	_, err = t.DB.ExecContext(ctx, t.q("UPDATE "+t.table()+" SET is_enabled = ?, verified_at = ?, updated_at = ? WHERE id = ?"), true, now, now, e.ID)
+	_, err = t.conn().ExecContext(ctx, t.q("UPDATE "+t.table()+" SET is_enabled = ?, verified_at = ?, updated_at = ? WHERE id = ?"), true, now, now, e.ID)
 	return err == nil, err
 }
 
@@ -198,7 +213,7 @@ func (t *TwoFactor) VerifyAndConsume(ctx context.Context, e *Enrolment, code str
 		if !valid {
 			continue
 		}
-		res, err := t.DB.ExecContext(ctx, t.q("UPDATE "+t.table()+" SET last_used_step = ? WHERE id = ? AND (last_used_step IS NULL OR last_used_step < ?)"), step, e.ID, step)
+		res, err := t.conn().ExecContext(ctx, t.q("UPDATE "+t.table()+" SET last_used_step = ? WHERE id = ? AND (last_used_step IS NULL OR last_used_step < ?)"), step, e.ID, step)
 		if err != nil {
 			return false, err
 		}
@@ -232,7 +247,7 @@ func (t *TwoFactor) UseRecoveryCode(ctx context.Context, e *Enrolment, code stri
 		if err != nil {
 			return false, err
 		}
-		if _, err := t.DB.ExecContext(ctx, t.q("UPDATE "+t.table()+" SET recovery_codes = ?, updated_at = ? WHERE id = ?"), sealed, t.now().UTC(), e.ID); err != nil {
+		if _, err := t.conn().ExecContext(ctx, t.q("UPDATE "+t.table()+" SET recovery_codes = ?, updated_at = ? WHERE id = ?"), sealed, t.now().UTC(), e.ID); err != nil {
 			return false, err
 		}
 		e.RecoveryCodes = left
@@ -241,10 +256,53 @@ func (t *TwoFactor) UseRecoveryCode(ctx context.Context, e *Enrolment, code stri
 	return false, nil
 }
 
-// Disable removes the user's enrolment. It is also how an admin clears a
-// user's enrolment after a lost device (escalated:two-factor:reset).
+// DisableWithCode is how users turn two-factor off themselves. A confirmed
+// enrolment needs a valid code or recovery code: false, with nothing removed,
+// without one. A pending enrolment is removed without a code.
+func (t *TwoFactor) DisableWithCode(ctx context.Context, userID models.UserID, code, recovery string) (bool, error) {
+	// One transaction, so a code is not used up when the removal fails.
+	tx, err := t.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// This update changes nothing. It locks the rows on every database: a
+	// pending setup may be confirmed at this moment.
+	if _, err := tx.ExecContext(ctx, t.q("UPDATE "+t.table()+" SET updated_at = updated_at WHERE user_id = ?"), string(userID)); err != nil {
+		return false, err
+	}
+	in := *t
+	in.tx = tx
+	enrolment, err := in.Confirmed(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if enrolment == nil {
+		if err := in.deletePending(ctx, tx, userID); err != nil {
+			return false, err
+		}
+		return true, tx.Commit()
+	}
+	var passed bool
+	if recovery != "" {
+		passed, err = in.UseRecoveryCode(ctx, enrolment, recovery)
+	} else {
+		passed, err = in.VerifyAndConsume(ctx, enrolment, code)
+	}
+	if err != nil || !passed {
+		return false, err
+	}
+	if err := in.Disable(ctx, userID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// Disable removes the user's enrolment without asking for a code. It is how
+// an admin clears a user's enrolment after a lost device
+// (escalated:two-factor:reset); users go through DisableWithCode.
 func (t *TwoFactor) Disable(ctx context.Context, userID models.UserID) error {
-	_, err := t.DB.ExecContext(ctx, t.q("DELETE FROM "+t.table()+" WHERE user_id = ?"), string(userID))
+	_, err := t.conn().ExecContext(ctx, t.q("DELETE FROM "+t.table()+" WHERE user_id = ?"), string(userID))
 	return err
 }
 
@@ -294,7 +352,7 @@ func validMark(key []byte, mark string, userID models.UserID, sessionID string) 
 	return hmac.Equal([]byte(mark), []byte(passMark(key, userID, sessionID)))
 }
 
-// attempts is the verify route's limiter: limit attempts per key a minute.
+// attempts is the limiter of the verify and disable routes: limit attempts per key a minute.
 type attempts struct {
 	mu    sync.Mutex
 	limit int

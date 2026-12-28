@@ -310,6 +310,163 @@ func TestTwoFactorVerifyIsThrottled(t *testing.T) {
 	}
 }
 
+const disablePath = "/escalated/admin/settings/two-factor/disable"
+
+// passed is an enrolled agent's browser that has passed the challenge with
+// a recovery code, so the current TOTP step is still free.
+func passed(t *testing.T, h http.Handler, codes []string) *browser {
+	t.Helper()
+	b := newBrowser(h, uiAgent, "agent", "s1")
+	wantLocation(t, b.post("/escalated/two-factor/challenge", `{"recovery_code":"`+codes[7]+`"}`), "challenge", "/escalated/agent")
+	return b
+}
+
+func enrolled(t *testing.T, f *uiFixture) bool {
+	t.Helper()
+	e, err := f.esc.TwoFactor().Find(context.Background(), uiAgent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e != nil
+}
+
+func TestTwoFactorDisableNeedsACode(t *testing.T) {
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			for body, field := range map[string]string{
+				"":                                      "code",
+				`{"code":"","recovery_code":""}`:        "code",
+				`{"code":"000000"}`:                     "code",
+				`{"recovery_code":"AAAAAAAA-AAAAAAAA"}`: "recovery_code",
+				`{"code":123456}`:                       "code",
+				`{"code":{"a":"b"}}`:                    "code",
+				`{"recovery_code":["x"]}`:               "recovery_code",
+			} {
+				f := newUIFixture(t, twoFactorOn(true))
+				_, codes := enrol(t, f.esc, uiAgent)
+				b := passed(t, f.mounts()[name], codes)
+				if page := pageOf(t, b.get("/escalated/admin/settings/two-factor")); page.Props["disable_requires_code"] != true {
+					t.Errorf("disable_requires_code %v", page.Props["disable_requires_code"])
+				}
+
+				rec := b.post(disablePath, body)
+				if !enrolled(t, f) {
+					t.Fatalf("%q removed the enrolment", body)
+				}
+				hasKeys(t, "errors", obj(t, pageOf(t, rec).Props, "errors"), field)
+
+				// A JSON client gets the same as a 422.
+				rec = b.do(http.MethodPost, disablePath, body, map[string]string{"X-Inertia": "", "Accept": "application/json"})
+				if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"`+field+`":[`) {
+					t.Errorf("JSON client, %q: %d %s", body, rec.Code, rec.Body.String())
+				}
+				if !enrolled(t, f) {
+					t.Fatalf("%q removed the enrolment for a JSON client", body)
+				}
+			}
+		})
+	}
+}
+
+func TestTwoFactorDisableWithACode(t *testing.T) {
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			f := newUIFixture(t, twoFactorOn(true))
+			h := f.mounts()[name]
+
+			secret, codes := enrol(t, f.esc, uiAgent)
+			b := passed(t, h, codes)
+			wantLocation(t, b.post(disablePath, `{"code":"`+nowCode(secret)+`"}`), "authenticator code", "/escalated/admin/settings/two-factor")
+			if enrolled(t, f) {
+				t.Error("a valid code did not remove the enrolment")
+			}
+
+			_, codes = enrol(t, f.esc, uiAgent)
+			b = passed(t, h, codes)
+			wantLocation(t, b.post(disablePath, `{"recovery_code":"`+codes[0]+`"}`), "recovery code", "/escalated/admin/settings/two-factor")
+			if enrolled(t, f) {
+				t.Error("a recovery code did not remove the enrolment")
+			}
+		})
+	}
+}
+
+func TestTwoFactorDisableRefusesAUsedCode(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	b := newBrowser(f.mounts()["chi"], uiAgent, "agent", "s1")
+	code := nowCode(secret)
+	wantLocation(t, b.post("/escalated/two-factor/challenge", `{"code":"`+code+`"}`), "challenge", "/escalated/agent")
+	hasKeys(t, "errors", obj(t, pageOf(t, b.post(disablePath, `{"code":"`+code+`"}`)).Props, "errors"), "code")
+
+	wantLocation(t, b.post("/escalated/two-factor/challenge", `{"recovery_code":"`+codes[0]+`"}`), "challenge", "/escalated/agent")
+	hasKeys(t, "errors", obj(t, pageOf(t, b.post(disablePath, `{"recovery_code":"`+codes[0]+`"}`)).Props, "errors"), "recovery_code")
+	if !enrolled(t, f) {
+		t.Error("a used code removed the enrolment")
+	}
+}
+
+func TestTwoFactorDisableRemovesAPendingSetupWithoutACode(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	b := newBrowser(f.mounts()["chi"], uiAgent, "agent", "s1")
+	if _, _, err := f.esc.TwoFactor().Setup(context.Background(), uiAgent, "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	// The second time there is nothing left to remove.
+	for i := 0; i < 2; i++ {
+		wantLocation(t, b.post(disablePath, ""), "disable", "/escalated/admin/settings/two-factor")
+		if enrolled(t, f) {
+			t.Error("the pending setup is still there")
+		}
+	}
+}
+
+func TestTwoFactorDisableSharesTheChallengeLimit(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	b := passed(t, f.mounts()["chi"], codes) // the first attempt
+	for i := 2; i <= 5; i++ {
+		if rec := b.post(disablePath, `{"code":"000000"}`); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("attempt %d throttled", i)
+		}
+	}
+	for _, path := range []string{disablePath, "/escalated/two-factor/challenge"} {
+		rec := b.post(path, `{"code":"`+nowCode(secret)+`"}`)
+		if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+			t.Errorf("%s past the limit: %d (Retry-After %q)", path, rec.Code, rec.Header().Get("Retry-After"))
+		}
+	}
+	if !enrolled(t, f) {
+		t.Error("the enrolment was removed past the limit")
+	}
+}
+
+func TestTwoFactorFailedDisableKeepsTheCode(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	b := passed(t, f.mounts()["chi"], codes)
+	db := f.esc.Config.DB
+	// A row that refers to the enrolment makes the delete fail. PostgreSQL
+	// always checks that; SQLite is told to.
+	_, _ = db.Exec(`PRAGMA foreign_keys = ON`)
+	for _, q := range []string{
+		`CREATE TABLE keeps_enrolment (id BIGINT REFERENCES escalated_two_factors (id))`,
+		`INSERT INTO keeps_enrolment SELECT id FROM escalated_two_factors`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := `{"code":"` + nowCode(secret) + `"}`
+	if rec := b.post(disablePath, body); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("disable with a failing delete: %d", rec.Code)
+	}
+	if _, err := db.Exec(`DROP TABLE keeps_enrolment`); err != nil {
+		t.Fatal(err)
+	}
+	wantLocation(t, b.post(disablePath, body), "the same code again", "/escalated/admin/settings/two-factor")
+}
+
 func TestTwoFactorAgentsEnrolThroughTheScreen(t *testing.T) {
 	for _, name := range []string{"chi", "stdlib"} {
 		t.Run(name, func(t *testing.T) {
@@ -368,8 +525,9 @@ func TestTwoFactorAgentsEnrolThroughTheScreen(t *testing.T) {
 				t.Errorf("after confirming: %d", rec.Code)
 			}
 
-			// Disable removes it.
-			if rec := b.post("/escalated/admin/settings/two-factor/disable", ""); rec.Code != http.StatusSeeOther {
+			// Disable removes it, with a code that has not been used yet.
+			next, _ := totp.GenerateCode(secret, time.Now().Add(30*time.Second))
+			if rec := b.post("/escalated/admin/settings/two-factor/disable", `{"code":"`+next+`"}`); rec.Code != http.StatusSeeOther {
 				t.Errorf("disable: %d", rec.Code)
 			}
 			if e, _ := f.esc.TwoFactor().Find(context.Background(), uiAgent); e != nil {
