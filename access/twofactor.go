@@ -83,7 +83,8 @@ func (t *TwoFactor) now() time.Time {
 	return time.Now()
 }
 
-// Find returns the user's enrolment (confirmed or pending), or nil.
+// Find returns the user's enrolment, or nil: the confirmed one if there is
+// one, also when a setup at the same moment left a newer pending row.
 func (t *TwoFactor) Find(ctx context.Context, userID models.UserID) (*Enrolment, error) {
 	if userID.Empty() {
 		return nil, nil
@@ -94,7 +95,7 @@ func (t *TwoFactor) Find(ctx context.Context, userID models.UserID) (*Enrolment,
 	var enabled bool
 	var step sql.NullInt64
 	err := t.conn().QueryRowContext(ctx, t.q("SELECT id, user_id, secret, recovery_codes, is_enabled, verified_at, last_used_step FROM "+t.table()+
-		" WHERE user_id = ? ORDER BY id DESC LIMIT 1"), string(userID)).
+		" WHERE user_id = ? ORDER BY CASE WHEN is_enabled = ? AND verified_at IS NOT NULL THEN 0 ELSE 1 END, id DESC LIMIT 1"), string(userID), true).
 		Scan(&e.ID, &e.UserID, &secret, &codes, &enabled, &verified, &step)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

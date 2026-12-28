@@ -207,6 +207,10 @@ func readCodes(w http.ResponseWriter, r *http.Request) (code, recovery, notStrin
 	if r.Body == nil {
 		return "", "", "", nil
 	}
+	// The host may have parsed the form already, so check the length as well.
+	if r.ContentLength > maxCodesBody {
+		return "", "", "", &http.MaxBytesError{Limit: maxCodesBody}
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxCodesBody)
 	switch ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct {
 	case "application/x-www-form-urlencoded", "multipart/form-data":

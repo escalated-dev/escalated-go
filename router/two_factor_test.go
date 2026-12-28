@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -535,6 +537,45 @@ func TestTwoFactorDisableRemovesAPendingSetupWithoutACode(t *testing.T) {
 		if enrolled(t, f) {
 			t.Error("the pending setup is still there")
 		}
+	}
+}
+
+// A setup can race with a confirmation and leave a pending row above the
+// confirmed one.
+func TestTwoFactorConfirmedEnrolmentCountsUnderANewerPendingSetup(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	secret, codes := enrol(t, f.esc, uiAgent)
+	if _, _, err := f.esc.TwoFactor().Setup(context.Background(), uiAgent, "ada@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	wantLocation(t, newBrowser(f.mounts()["chi"], uiAgent, "agent", "s0").get("/escalated/agent/tickets"), "unchallenged", "/escalated/two-factor/challenge")
+	b := passed(t, f.mounts()["chi"], codes)
+	hasKeys(t, "errors", obj(t, pageOf(t, b.post(disablePath, "")).Props, "errors"), "code")
+	if !enrolled(t, f) {
+		t.Fatal("removed without a code")
+	}
+	wantLocation(t, b.post(disablePath, `{"code":"`+nowCode(secret)+`"}`), "disable", "/escalated/admin/settings/two-factor")
+	if enrolled(t, f) {
+		t.Error("the enrolment is still there")
+	}
+}
+
+func TestTwoFactorLimitHoldsForSimultaneousFirstAttempts(t *testing.T) {
+	gate := &access.TwoFactorGate{}
+	var allowed atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if ok, _ := gate.AllowVerify(uiAgent); ok {
+				allowed.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := allowed.Load(); n != access.VerifyAttemptsPerMinute {
+		t.Errorf("%d attempts allowed, want %d", n, access.VerifyAttemptsPerMinute)
 	}
 }
 
