@@ -2,7 +2,7 @@
 
 ## Installation
 
-The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.16 or later.
 
 ```bash
 go get github.com/escalated-dev/escalated-go

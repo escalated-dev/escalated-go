@@ -1,8 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"log"
+	"mime"
 	"net/http"
 	"strings"
 
@@ -55,6 +60,8 @@ func (h *TwoFactorHandler) render(w http.ResponseWriter, r *http.Request, flash 
 		"enabled":  enrolment != nil && enrolment.Confirmed,
 		"pending":  enrolment != nil && !enrolment.Confirmed,
 		"required": h.Required != nil && h.Required(r.Context()),
+		// Tells the page to ask for a code before it posts to Disable.
+		"disable_requires_code": true,
 	}
 	if flash != nil {
 		props["flash"] = flash
@@ -144,10 +151,43 @@ func (h *TwoFactorHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, map[string]any{"success": "Two-factor authentication enabled.", "two_factor_confirmed": confirmed}, nil)
 }
 
-// Disable handles POST /admin/settings/two-factor/disable.
+// Disable handles POST /admin/settings/two-factor/disable. A confirmed
+// enrolment needs a code or recovery_code; a pending one is removed without.
+// It shares the challenge's five attempts a minute.
 func (h *TwoFactorHandler) Disable(w http.ResponseWriter, r *http.Request) {
-	if err := h.Service.Disable(r.Context(), h.Pages.currentUser(r)); err != nil {
+	uid := h.Pages.currentUser(r)
+	if !h.allowAttempt(w, uid) {
+		return
+	}
+	code, recovery, notString, err := readCodes(w, r)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "invalid input", http.StatusBadRequest)
+		return
+	}
+	disabled, err := h.Service.DisableWithCode(r.Context(), uid, code, recovery)
+	if err != nil {
 		h.fail(w, "disable two-factor", err)
+		return
+	}
+	if !disabled {
+		field, msg := "code", "That code is not valid. If you have just used it, wait for the next one."
+		switch {
+		case notString != "":
+			field, msg = notString, "The "+strings.ReplaceAll(notString, "_", " ")+" field must be a string."
+		case code == "" && recovery == "":
+			msg = "The code field is required when recovery code is not present."
+		default:
+			log.Printf("escalated: two-factor code to disable refused for user %s from %s", uid, r.RemoteAddr)
+			if recovery != "" {
+				field, msg = "recovery_code", "That recovery code is not valid."
+			}
+		}
+		validationErrors(w, r, map[string]string{field: msg}, func(errs map[string]string) { h.render(w, r, nil, errs) })
 		return
 	}
 	if isInertia(r) {
@@ -155,6 +195,58 @@ func (h *TwoFactorHandler) Disable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// maxCodesBody is ample for the two short fields Disable reads.
+const maxCodesBody = 8 << 10
+
+// readCodes reads code and recovery_code from a form or a JSON object.
+// notString names one that JSON sent as something other than a string; both
+// are then empty.
+func readCodes(w http.ResponseWriter, r *http.Request) (code, recovery, notString string, err error) {
+	if r.Body == nil {
+		return "", "", "", nil
+	}
+	// The host may have parsed the form already, so check the length as well.
+	if r.ContentLength > maxCodesBody {
+		return "", "", "", &http.MaxBytesError{Limit: maxCodesBody}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxCodesBody)
+	switch ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); ct {
+	case "application/x-www-form-urlencoded", "multipart/form-data":
+		in, err := readInput(r)
+		if err != nil {
+			return "", "", "", err
+		}
+		return strings.TrimSpace(in.Get("code")), strings.TrimSpace(in.Get("recovery_code")), "", nil
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil || len(bytes.TrimSpace(body)) == 0 {
+		return "", "", "", err
+	}
+	var sent struct {
+		Code     string `json:"code"`
+		Recovery string `json:"recovery_code"`
+	}
+	if err := json.Unmarshal(body, &sent); err != nil {
+		var mismatch *json.UnmarshalTypeError
+		if errors.As(err, &mismatch) && mismatch.Field != "" {
+			return "", "", mismatch.Field, nil
+		}
+		return "", "", "", err
+	}
+	return strings.TrimSpace(sent.Code), strings.TrimSpace(sent.Recovery), "", nil
+}
+
+// allowAttempt counts an attempt to enter a code, and answers 429 past the
+// limit.
+func (h *TwoFactorHandler) allowAttempt(w http.ResponseWriter, uid models.UserID) bool {
+	allowed, wait := h.Gate.AllowVerify(uid)
+	if !allowed {
+		w.Header().Set("Retry-After", access.RetryAfter(wait))
+		http.Error(w, "Too Many Attempts.", http.StatusTooManyRequests)
+	}
+	return allowed
 }
 
 // Challenge handles GET /two-factor/challenge
@@ -184,13 +276,11 @@ func (h *TwoFactorHandler) challenge(w http.ResponseWriter, r *http.Request, err
 // Verify handles POST /two-factor/challenge (escalated.two-factor.verify)
 // with code or recovery_code: success marks this session for the user and
 // goes to the page they asked for; failure is an error on the field sent.
-// Five attempts a minute per user.
+// Five attempts a minute per user, shared with Disable.
 func (h *TwoFactorHandler) Verify(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	uid := h.Pages.currentUser(r)
-	if allowed, wait := h.Gate.AllowVerify(uid); !allowed {
-		w.Header().Set("Retry-After", access.RetryAfter(wait))
-		http.Error(w, "Too Many Attempts.", http.StatusTooManyRequests)
+	if !h.allowAttempt(w, uid) {
 		return
 	}
 	enrolment, err := h.Service.Confirmed(ctx, uid)
