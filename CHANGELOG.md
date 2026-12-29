@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.19] - 2026-12-29
+
 ### Fixed
 
 - Read inline SES mail sent with UTF-8 encoding (`UTF8`), or with no encoding as in the SES sample notification, as raw MIME. Only base64 content is decoded, so these messages no longer arrive without a body.
@@ -23,7 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
-- Update the published UI assets together with this version. Older ones do not ask for the code that turning two-factor off now needs.
+- This patch adds no database migrations.
+- Update the published UI assets together with this version, from `@escalated-dev/escalated` 0.12.16 or later. Older ones do not ask for the code that turning two-factor off now needs.
 
 ## [0.2.18] - 2026-12-19
 
