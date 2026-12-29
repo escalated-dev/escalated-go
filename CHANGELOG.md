@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
 - Turning two-factor off needs an authenticator or recovery code. It shares the challenge's limit of five attempts a minute. An unfinished setup is still removed without a code, and `esc.TwoFactor().Disable` still resets an enrolment after a lost device.
 - A recovery code can be used only once, also by two sign-ins at the same moment.
 - `go.mod` sets `toolchain go1.26.12`, so builds of this repo use a Go release with the current standard library fixes. The `go 1.26.9` minimum is unchanged, and the toolchain line has no effect on apps that depend on the library.
