@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
 - `go.mod` sets `toolchain go1.26.12`, so builds of this repo use a Go release with the current standard library fixes. The `go 1.26.9` minimum is unchanged, and the toolchain line has no effect on apps that depend on the library.
 - The Docker demo host app (`docker/host-app`) now has a `go.sum` and a `replace` to the repository root, so its dependencies can be checked for vulnerabilities.
 
