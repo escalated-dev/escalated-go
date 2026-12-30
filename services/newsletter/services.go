@@ -420,16 +420,22 @@ func (d *NewsletterDispatcher) claimable(ctx context.Context, limit int, now tim
 	return ids, rows.Err()
 }
 
-// claimIDs claims the deliveries and returns those it got: a run that overlaps
-// this one, also in another process, may have listed the same.
+// claimIDs claims the deliveries, all or none on an error, and returns those it
+// got: a run that overlaps this one, also in another process, may have listed the
+// same and even have tried them since. So the conditions are those of claimable.
 func (d *NewsletterDispatcher) claimIDs(ctx context.Context, ids []int64, now time.Time) ([]int64, error) {
 	q := fmt.Sprintf(`UPDATE %s SET status='%s', claimed_at=%s WHERE id=%s AND status='%s'
-		AND newsletter_id IN (SELECT id FROM %s WHERE status='%s')`,
+		AND (next_attempt_at IS NULL OR next_attempt_at <= %s) AND newsletter_id IN (SELECT id FROM %s WHERE status='%s')`,
 		d.store.t("newsletter_deliveries"), models.DeliveryQueued, d.store.p(1), d.store.p(2), models.DeliveryPending,
-		d.store.t("newsletters"), models.NewsletterSending)
+		d.store.p(3), d.store.t("newsletters"), models.NewsletterSending)
+	tx, err := d.store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var claimed []int64
 	for _, id := range ids {
-		res, err := d.store.db.ExecContext(ctx, sqldialect.Rebind(d.store.db, q), now, id)
+		res, err := tx.ExecContext(ctx, sqldialect.Rebind(d.store.db, q), now, id, now)
 		if err != nil {
 			return nil, err
 		}
@@ -438,6 +444,9 @@ func (d *NewsletterDispatcher) claimIDs(ctx context.Context, ids []int64, now ti
 		} else if n > 0 {
 			claimed = append(claimed, id)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	return claimed, nil
 }

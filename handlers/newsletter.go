@@ -337,8 +337,14 @@ func (h *NewsletterHandler) CampaignDestroy(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Only drafts can be deleted", http.StatusUnprocessableEntity)
 		return
 	}
-	if err := h.store.DeleteNewsletter(r.Context(), id); err != nil {
+	// Only while it is a draft: it may have started sending meanwhile.
+	deleted, err := h.store.DeleteNewsletterFrom(r.Context(), id, models.NewsletterDraft)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !deleted {
+		http.Error(w, "The newsletter was changed meanwhile. Reload it and try again.", http.StatusConflict)
 		return
 	}
 	redirectTo(w, r, "/admin/newsletters")

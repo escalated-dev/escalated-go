@@ -339,6 +339,17 @@ func (s *SQLStore) DeleteNewsletter(ctx context.Context, id int64) error {
 	return err
 }
 
+// DeleteNewsletterFrom is DeleteNewsletter for a newsletter that still has the
+// status from. It reports whether it had.
+func (s *SQLStore) DeleteNewsletterFrom(ctx context.Context, id int64, from models.NewsletterStatus) (bool, error) {
+	res, err := s.db.ExecContext(ctx, sqldialect.Rebind(s.db, fmt.Sprintf(`DELETE FROM %s WHERE id=%s AND status=%s`, s.t("newsletters"), s.p(1), s.p(2))), id, from)
+	if err != nil {
+		return false, err
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
+}
+
 func (s *SQLStore) ListScheduledDue(ctx context.Context, now time.Time) ([]*models.Newsletter, error) {
 	q := fmt.Sprintf(`SELECT %s FROM %s WHERE status = %s AND scheduled_at <= %s ORDER BY scheduled_at ASC`,
 		newsletterCols, s.t("newsletters"), s.p(1), s.p(2))

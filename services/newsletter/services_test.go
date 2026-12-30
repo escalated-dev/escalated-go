@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -404,6 +405,33 @@ func TestClaimTakesADeliveryOfASendingNewsletterOnce(t *testing.T) {
 	if err != nil || len(listed) != 1 || listed[0] != sending {
 		t.Fatalf("listed %v, want only %d: %v", listed, sending, err)
 	}
+	// The other run tried it meanwhile, and it is to be tried again later.
+	set := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(sqldialect.Rebind(db, q), args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`UPDATE escalated_newsletter_deliveries SET next_attempt_at = ? WHERE id = ?`, now.Add(time.Hour), sending)
+	if got, err := dispatcher.claimIDs(ctx, listed, now); err != nil || len(got) != 0 {
+		t.Errorf("claimed before its next attempt %v: %v", got, err)
+	}
+	set(`UPDATE escalated_newsletter_deliveries SET next_attempt_at = NULL WHERE id = ?`, sending)
+
+	// An error claims none.
+	if testdb.Dialect(t) == "sqlite" {
+		broken := delivery("sending-2")
+		set(`UPDATE escalated_newsletters SET status = 'sending' WHERE status = 'sending-2'`)
+		set(`CREATE TRIGGER broken BEFORE UPDATE ON escalated_newsletter_deliveries WHEN NEW.id = ` + fmt.Sprint(broken) + ` BEGIN SELECT RAISE(ABORT, 'broken'); END`)
+		if got, err := dispatcher.claimIDs(ctx, []int64{sending, broken}, now); err == nil || len(got) != 0 {
+			t.Errorf("after an error got %v: %v", got, err)
+		}
+		if d, err := store.GetDelivery(ctx, sending); err != nil || d.Status != models.DeliveryPending {
+			t.Errorf("after an error the first is claimed: %+v %v", d, err)
+		}
+		set(`DROP TRIGGER broken`)
+	}
+
 	// Two runs that listed the same; the newsletter of the other was paused
 	// since.
 	listed = append(listed, paused)

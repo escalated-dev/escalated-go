@@ -443,3 +443,52 @@ func TestNewsletterHandler_SendNowStartsAllOrNothing(t *testing.T) {
 		t.Errorf("new one sent now: %d", code)
 	}
 }
+
+// A draft that starts sending while it is being deleted stays.
+func TestNewsletterHandler_DeletesOnlyADraft(t *testing.T) {
+	h, db, store := newsletterHandlerTest(t, nil)
+	defer db.Close()
+	ctx := context.Background()
+	list := &models.NewsletterList{Name: "List", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	n := &models.Newsletter{Subject: "S", FromEmail: "from@example.test", TargetListID: list.ID, Status: models.NewsletterSending}
+	if err := store.CreateNewsletter(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store.DeleteNewsletterFrom(ctx, n.ID, models.NewsletterDraft); ok || err != nil {
+		t.Errorf("deleted while sending: %v %v", ok, err)
+	}
+	destroy := func() int {
+		req := httptest.NewRequest(http.MethodDelete, "/admin/newsletters/1", nil)
+		req.SetPathValue("newsletter", fmt.Sprint(n.ID))
+		rec := httptest.NewRecorder()
+		h.CampaignDestroy(rec, req)
+		return rec.Code
+	}
+	if code := destroy(); code != http.StatusUnprocessableEntity {
+		t.Errorf("sending: %d", code)
+	}
+	if err := store.SetNewsletterStatus(ctx, n.ID, models.NewsletterDraft, nil); err != nil {
+		t.Fatal(err)
+	}
+	if testdb.Dialect(t) == "sqlite" {
+		// The statement finds no draft any more.
+		if _, err := db.Exec(`CREATE TRIGGER started BEFORE DELETE ON escalated_newsletters BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+			t.Fatal(err)
+		}
+		if code := destroy(); code != http.StatusConflict {
+			t.Errorf("started meanwhile: %d", code)
+		}
+		if _, err := db.Exec(`DROP TRIGGER started`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code := destroy(); code != http.StatusSeeOther {
+		t.Errorf("draft: %d", code)
+	}
+	if got, err := store.GetNewsletter(ctx, n.ID); err != nil || got != nil {
+		t.Errorf("still there: %v %v", got, err)
+	}
+}
