@@ -23,6 +23,7 @@ type SQLStore struct {
 
 	linkKeyMu sync.Mutex
 	linkKey   []byte
+	linkKeyAt time.Time // when to try again after a failure
 }
 
 func NewSQLStore(db *sql.DB, prefix, dialect string) *SQLStore {
@@ -203,17 +204,27 @@ func (s *SQLStore) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// A database that does not answer must not hold up sending or clicks.
+var (
+	linkKeyTimeout = 3 * time.Second
+	linkKeyRetry   = 10 * time.Second
+)
+
 // LinkKey is the install's key for click-tracking links, made on first use and
 // kept in the settings. Nil, so links stay unsigned, when it cannot be read or
-// saved.
+// saved within linkKeyTimeout; it is tried again after linkKeyRetry.
 func (s *SQLStore) LinkKey() []byte {
 	s.linkKeyMu.Lock()
 	defer s.linkKeyMu.Unlock()
 	if len(s.linkKey) > 0 {
 		return s.linkKey
 	}
+	if time.Now().Before(s.linkKeyAt) {
+		return nil
+	}
 	const setting = "newsletter.link_key"
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), linkKeyTimeout)
+	defer cancel()
 	key, err := s.GetSetting(ctx, setting)
 	if err == nil && key == "" {
 		var fresh [32]byte
@@ -227,6 +238,7 @@ func (s *SQLStore) LinkKey() []byte {
 	}
 	if err != nil {
 		log.Printf("escalated: newsletter link key: %v", err)
+		s.linkKeyAt = time.Now().Add(linkKeyRetry)
 		return nil
 	}
 	s.linkKey = []byte(key)

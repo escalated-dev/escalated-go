@@ -587,8 +587,8 @@ func TestSSOSAMLFinishesInTheBrowserThatStartedIt(t *testing.T) {
 			if rec.Code != http.StatusSeeOther || !strings.HasPrefix(to, "/escalated/sso/complete?token=") || len(host.signedIn) != 0 {
 				t.Fatalf("ACS: %d %q, signed in %v", rec.Code, to, host.signedIn)
 			}
-			if strings.Contains(to, "ada") {
-				t.Errorf("the link shows the identity: %s", to)
+			if link, err := url.Parse(to); err != nil || len(link.Query()) != 1 || strings.Contains(link.Query().Get("token"), "@") {
+				t.Errorf("the link carries more than a sealed token: %s", to)
 			}
 			wantRefused(t, get(h, to), host, "a browser that started nothing")
 			wantRefused(t, get(h, to, others...), host, "a browser that started another sign-in")

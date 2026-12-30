@@ -257,7 +257,11 @@ func (h *NewsletterHandler) CampaignUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	current, err := h.store.GetNewsletter(r.Context(), id)
-	if err != nil || current == nil {
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if current == nil {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}

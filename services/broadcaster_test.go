@@ -210,8 +210,8 @@ func TestBroadcaster_PublishDropsWhenBufferFull(t *testing.T) {
 // user; their own channel and the host's own channels stay open.
 func TestBroadcaster_WithoutAuthFuncKeepsPrivateChannelsClosed(t *testing.T) {
 	b := NewBroadcaster(BroadcastConfig{Enabled: true, BufferSize: 10}, nil)
-	private := []string{TicketChannel(1), AgentChannel(), "agent.5", "chat.3", UserChannel("2")}
-	open := []string{UserChannel("1"), "announcements"}
+	private := []string{TicketChannel(1), AgentChannel(), "agent", "agent.5", "chat.3", ChatChannel(3), UserChannel("2")}
+	open := []string{UserChannel("1"), "announcements", "chatbot", "ticketing-updates", "agency.news"}
 
 	sub, err := b.Subscribe("user-1", append(append([]string{}, private...), open...))
 	if err != nil {

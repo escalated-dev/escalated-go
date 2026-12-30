@@ -77,7 +77,8 @@ type Broadcaster struct {
 // NewBroadcaster creates a new Broadcaster. authFunc says whether a
 // subscriber ("user-<id>" for handlers.BroadcastHandler) may listen to a
 // channel. Without one, and without restricted ticket access to decide, the
-// ticket, chat and agent channels are refused and a user's channel goes to
+// ticket, chat and agent channels ("agents", "ticket.<id>", but not a host's
+// "chatbot") are refused and a user's channel goes to
 // that user only; other channels, whose names are the host's own, are open.
 func NewBroadcaster(cfg BroadcastConfig, authFunc func(subscriberID, channel string) bool) *Broadcaster {
 	if cfg.BufferSize <= 0 {
@@ -141,13 +142,12 @@ func (b *Broadcaster) allows(access *ticketaccess.Access, subscriberID, channel 
 	if strings.HasPrefix(channel, "user.") {
 		return "user-"+strings.TrimPrefix(channel, "user.") == subscriberID
 	}
-	for _, private := range []string{"ticket", "chat", "agent"} {
-		if strings.HasPrefix(channel, private) {
-			b.warnOnce.Do(func() {
-				log.Printf("escalated: subscription to %q refused: pass an authFunc to services.NewBroadcaster to allow ticket, chat and agent channels", channel)
-			})
-			return false
-		}
+	switch name, _, _ := strings.Cut(channel, "."); name {
+	case "ticket", "tickets", "chat", "chats", "agent", "agents":
+		b.warnOnce.Do(func() {
+			log.Printf("escalated: subscription to %q refused: pass an authFunc to services.NewBroadcaster to allow ticket, chat and agent channels", channel)
+		})
+		return false
 	}
 	return true
 }

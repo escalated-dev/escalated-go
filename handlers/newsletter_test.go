@@ -170,6 +170,16 @@ func TestNewsletterHandler_UpdateOnlyBeforeSendingStarts(t *testing.T) {
 	if ok, err := store.UpdateNewsletterFrom(ctx, n, models.NewsletterDraft); ok || err != nil {
 		t.Errorf("updated from a status it no longer has: %v %v", ok, err)
 	}
+
+	// A database error is not a missing newsletter.
+	n.ID += 1000
+	if code := update("Changed", ""); code != http.StatusNotFound {
+		t.Errorf("unknown newsletter: %d", code)
+	}
+	_ = db.Close()
+	if code := update("Changed", ""); code != http.StatusInternalServerError {
+		t.Errorf("database error: %d", code)
+	}
 }
 
 // Mailed links are signed for their delivery. Mail sent before that still

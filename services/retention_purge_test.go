@@ -263,6 +263,78 @@ func TestPurgeExpiredDeletesTheFilesOfTickets(t *testing.T) {
 	}
 }
 
+// A deletion that succeeded stays done when the next file fails, so no kept
+// attachment points at a file that is gone.
+func TestPurgeExpiredKeepsNoAttachmentWithoutItsFile(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_closed_tickets", "1_year")
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	ticket := f.ticket("RET-HALF", models.StatusClosed, &old)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(ticket, "/first", now)
+	f.attachment(ticket, "/stuck", now)
+	files := &fakeFiles{files: map[string]bool{"/first": true, "/stuck": true}, fail: map[string]error{"/stuck": errors.New("offline")}}
+	rep, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.ClosedTicketsDeleted != 0 || f.count("tickets", "id = ?", ticket) != 1 || files.files["/first"] ||
+		f.count("attachments", "storage_path = '/first'") != 0 || f.count("attachments", "storage_path = '/stuck'") != 1 {
+		t.Errorf("report %+v, files %v, %d attachments", rep, files.files, f.count("attachments", "1 = 1"))
+	}
+}
+
+// Tickets are checked again when they are deleted, as deleting files between
+// listing and deleting them can take long.
+func TestDeleteTicketsChecksThemAgain(t *testing.T) {
+	f := newRetentionFixture(t)
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	reopened := f.ticket("RET-REOPENED", models.StatusOpen, &old)
+	recent := f.ticket("RET-RECENT", models.StatusClosed, &now)
+	attached := f.ticket("RET-ATTACHED", models.StatusClosed, &old)
+	expired := f.ticket("RET-OLD", models.StatusClosed, &old)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(attached, "/new", now)
+	ids := []any{reopened, recent, attached, expired}
+	cutoff := now.AddDate(-1, 0, 0)
+
+	n, err := f.rs.WithFiles(&fakeFiles{}).deleteTickets(f.ctx, cutoff, ids)
+	if err != nil || n != 1 || f.count("tickets", "id = ?", expired) != 0 || f.count("tickets", "1 = 1") != 3 || f.count("attachments", "1 = 1") != 1 {
+		t.Errorf("with files: %d %v, %d tickets left", n, err, f.count("tickets", "1 = 1"))
+	}
+	n, err = f.rs.WithFiles(nil).deleteTickets(f.ctx, cutoff, ids)
+	if err != nil || n != 1 || f.count("tickets", "id IN (?, ?)", reopened, recent) != 2 {
+		t.Errorf("without files: %d %v, %d tickets left", n, err, f.count("tickets", "1 = 1"))
+	}
+}
+
+// One batch looks for shared files once, however many attachments it has.
+func TestAttachmentBatchCountsTheUsesOfItsFiles(t *testing.T) {
+	f := newRetentionFixture(t)
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	for range purgeBatch - 1 {
+		f.attachment(ticket, "/same", old)
+	}
+	f.attachment(ticket, "/shared", old)
+	f.attachment(ticket, "/later", old)
+	f.attachment(ticket, "/shared", now)
+
+	batch, uses, err := f.rs.attachmentBatch(f.ctx, "created_at < ?", []any{now.AddDate(0, 0, -90)}, 0)
+	if err != nil || len(batch) != purgeBatch || uses["/same"] != purgeBatch-1 || uses["/shared"] != 2 || len(uses) != 2 {
+		t.Errorf("%d attachments, uses %v, %v", len(batch), uses, err)
+	}
+	// A file used on both sides of a batch's end goes with its last row.
+	f.attachment(ticket, "/same", old)
+	f.set("retention_attachments", "90_days")
+	files := &fakeFiles{files: map[string]bool{"/same": true, "/shared": true, "/later": true}}
+	rep, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false)
+	if err != nil || rep.AttachmentsDeleted != purgeBatch+2 || len(files.files) != 1 || !files.files["/shared"] {
+		t.Errorf("%+v, files %v, %v", rep, files.files, err)
+	}
+}
+
 func TestPurgeExpiredDeletesTheFilesOfAttachments(t *testing.T) {
 	f := newRetentionFixture(t)
 	f.set("retention_attachments", "90_days")

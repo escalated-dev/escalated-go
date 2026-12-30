@@ -189,3 +189,35 @@ func TestSegmentResolverAllowlistsRules(t *testing.T) {
 		t.Fatalf("want one safe match, got %d", count)
 	}
 }
+
+// A database that does not answer delays sending and clicks only briefly.
+func TestLinkKeyGivesUpOnAStalledDatabase(t *testing.T) {
+	db, store, _ := newsletterTestDB(t)
+	defer db.Close()
+	defer func(timeout, retry time.Duration) { linkKeyTimeout, linkKeyRetry = timeout, retry }(linkKeyTimeout, linkKeyRetry)
+	linkKeyTimeout, linkKeyRetry = 50*time.Millisecond, time.Hour
+	db.SetMaxOpenConns(1)
+	busy, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan []byte, 1)
+	go func() { got <- store.LinkKey() }()
+	select {
+	case key := <-got:
+		if key != nil {
+			t.Errorf("a key without a database: %q", key)
+		}
+	case <-time.After(10 * time.Second):
+		_ = busy.Close()
+		t.Fatal("LinkKey waits for the database without end")
+	}
+	_ = busy.Close()
+	if store.LinkKey() != nil {
+		t.Error("tried again at once")
+	}
+	store.linkKeyAt = time.Time{}
+	if len(store.LinkKey()) != 64 {
+		t.Error("no key once the database answers")
+	}
+}
