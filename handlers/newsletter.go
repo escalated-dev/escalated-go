@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -123,13 +124,25 @@ func (h *NewsletterHandler) CampaignStore(w http.ResponseWriter, r *http.Request
 	if !uid.Empty() {
 		n.CreatedBy = &uid
 	}
+	// Plan starts the sending; until then, or if it fails, this is a draft.
+	sendNow := n.Status == models.NewsletterSending
+	if sendNow {
+		n.Status = models.NewsletterDraft
+	}
 	if err := h.store.CreateNewsletter(r.Context(), n); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if n.Status == models.NewsletterSending {
-		if err := h.planner.Plan(r.Context(), n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+	if sendNow {
+		saved, err := h.store.GetNewsletter(r.Context(), n.ID)
+		if err == nil && saved == nil {
+			err = newsletter.ErrNewsletterChanged
+		}
+		if err == nil {
+			err = h.planner.Plan(r.Context(), saved)
+		}
+		if err != nil {
+			planFailed(w, err)
 			return
 		}
 	}
@@ -281,6 +294,15 @@ func (h *NewsletterHandler) CampaignUpdate(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	if n.Status == models.NewsletterSending {
+		// Saves the edit too; if it fails, the newsletter stays as it was.
+		if err := h.planner.PlanEdited(r.Context(), current, n); err != nil {
+			planFailed(w, err)
+			return
+		}
+		redirectTo(w, r, fmt.Sprintf("/admin/newsletters/%d", id))
+		return
+	}
 	// Only from the status just checked: it may have been scheduled or started
 	// sending meanwhile.
 	updated, err := h.store.UpdateNewsletterFrom(r.Context(), n, current.Status)
@@ -292,13 +314,16 @@ func (h *NewsletterHandler) CampaignUpdate(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "The newsletter was changed meanwhile. Reload it and try again.", http.StatusConflict)
 		return
 	}
-	if n.Status == models.NewsletterSending {
-		if err := h.planner.Plan(r.Context(), n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
 	redirectTo(w, r, fmt.Sprintf("/admin/newsletters/%d", id))
+}
+
+// planFailed answers a newsletter that could not start sending.
+func planFailed(w http.ResponseWriter, err error) {
+	if errors.Is(err, newsletter.ErrNewsletterChanged) {
+		http.Error(w, "The newsletter was changed meanwhile. Reload it and try again.", http.StatusConflict)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 func (h *NewsletterHandler) CampaignDestroy(w http.ResponseWriter, r *http.Request) {

@@ -481,7 +481,16 @@ func TestPurgeKeepsAttachmentsOfRepliesThatMoved(t *testing.T) {
 			f.exec(`DELETE FROM escalated_attachments`)
 			moved, own := f.attachment(source, "/moved", now), f.attachment(source, "/own", now)
 			f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, target, moved)
-			files := &fakeFiles{files: map[string]bool{"/moved": true, "/own": true}}
+			// Merged into a ticket that was merged into the target.
+			between := f.ticket("RET-BETWEEN", models.StatusClosed, &now)
+			f.exec(`DELETE FROM escalated_attachments WHERE ticket_id = ?`, between)
+			f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, between, source)
+			f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, target, between)
+			// Not merged: the id of its reply went to one of another ticket.
+			reused := f.attachment(f.ticket("RET-REUSED", models.StatusOpen, nil), "/reused", now)
+			f.exec(`DELETE FROM escalated_attachments WHERE storage_path = '/p'`)
+			f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, target, reused)
+			files := &fakeFiles{files: map[string]bool{"/moved": true, "/own": true, "/reused": true}}
 			if storage {
 				f.rs.WithFiles(files)
 			}
@@ -499,8 +508,11 @@ func TestPurgeKeepsAttachmentsOfRepliesThatMoved(t *testing.T) {
 
 			// It goes with the ticket its reply is on.
 			f.exec(`UPDATE escalated_tickets SET status = ?, closed_at = ? WHERE id = ?`, models.StatusClosed, old, target)
-			if _, err := f.rs.PurgeExpired(f.ctx, now, false); err != nil || f.count("attachments", "1 = 1") != 0 || files.files["/moved"] == storage {
+			if _, err := f.rs.PurgeExpired(f.ctx, now, false); err != nil || f.count("attachments", "id = ?", moved) != 0 || files.files["/moved"] == storage {
 				t.Errorf("target purged: %v, files %v", err, files.files)
+			}
+			if f.count("attachments", "id = ? AND reply_id IS NULL", reused) != 1 || !files.files["/reused"] {
+				t.Error("an attachment went with the reply of another ticket")
 			}
 		})
 	}
@@ -516,6 +528,7 @@ func TestPurgeTakesAttachmentsLeftOnAnotherTicket(t *testing.T) {
 	f.exec(`DELETE FROM escalated_attachments`)
 	moved := f.attachment(source, "/moved", now)
 	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, target, moved)
+	f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, target, source)
 	files := &fakeFiles{files: map[string]bool{"/moved": true}}
 	if _, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false); err != nil || len(files.files) != 0 || f.count("attachments", "1 = 1") != 0 || f.count("tickets", "id = ?", source) != 1 {
 		t.Errorf("%v, files %v", err, files.files)
@@ -535,5 +548,21 @@ func TestMergeTakesTheAttachmentsOfRepliesAlong(t *testing.T) {
 	}
 	if f.count("attachments", "id = ? AND ticket_id = ?", ofReply, target) != 1 || f.count("attachments", "id = ? AND ticket_id = ?", own, source) != 1 {
 		t.Error("attachments are not on the ticket of their reply")
+	}
+}
+
+func TestDeletingAReplyClearsItFromItsAttachments(t *testing.T) {
+	f := newRetentionFixture(t)
+	ticket := f.ticket("DEL-REPLY", models.StatusOpen, nil)
+	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies)`)
+	var reply int64
+	if err := f.db.QueryRow(`SELECT MIN(id) FROM escalated_replies`).Scan(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if err := testdb.Store(t, f.db).DeleteReply(f.ctx, reply); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("replies", "id = ?", reply) != 0 || f.count("attachments", "ticket_id = ? AND reply_id IS NULL", ticket) != 1 {
+		t.Error("the attachment still names the reply")
 	}
 }

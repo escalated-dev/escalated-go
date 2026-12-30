@@ -30,6 +30,8 @@ type AttachmentStore interface {
 // S3, etc. Put returns a storage-specific path/key that can later be
 // used to retrieve the file.
 type AttachmentStorage interface {
+	// Put must return a new path for every upload, also of the same file: data
+	// retention deletes the file with the attachment (services.AttachmentDeleter).
 	Put(ctx context.Context, filename string, content io.Reader, contentType string) (path string, err error)
 }
 

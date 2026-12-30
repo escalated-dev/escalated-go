@@ -92,7 +92,9 @@ type RetentionService struct {
 // errors.ErrUnsupported. It runs inside a database transaction, so it should
 // not use the same database. Delete is called once for a path, when the last
 // attachment with it is gone, so a storage that gives several uploads the same
-// path must not keep its own count per upload.
+// path must not keep its own count per upload. Put must return a new path for every
+// upload, though: one stored while the last attachment with the same path is
+// purged would lose its file.
 type AttachmentDeleter interface {
 	Delete(ctx context.Context, path string) error
 }
@@ -220,6 +222,9 @@ func (rs *RetentionService) purgeClosedTickets(ctx context.Context, now time.Tim
 	if err != nil || count == 0 || dryRun {
 		return count, err
 	}
+	if err := rs.attachmentsFollowMerges(ctx); err != nil {
+		return 0, err
+	}
 
 	deleted := 0
 	var last any = 0
@@ -234,9 +239,6 @@ func (rs *RetentionService) purgeClosedTickets(ctx context.Context, now time.Tim
 		}
 		last = ids[len(ids)-1]
 		if rs.files != nil {
-			if err := rs.attachmentsFollowReplies(ctx, rs.db, ids); err != nil {
-				return deleted, err
-			}
 			still := func(tx *sql.Tx, ticket int64) (bool, error) {
 				ids, err := rs.lockExpired(ctx, tx, cutoff, []any{ticket}, false)
 				return len(ids) == 1, err
@@ -435,9 +437,6 @@ func (rs *RetentionService) deleteTickets(ctx context.Context, cutoff time.Time,
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := rs.attachmentsFollowReplies(ctx, tx, ids); err != nil {
-		return 0, err
-	}
 	ids, err = rs.lockExpired(ctx, tx, cutoff, ids, rs.files != nil)
 	if err != nil || len(ids) == 0 {
 		return 0, err
@@ -448,16 +447,19 @@ func (rs *RetentionService) deleteTickets(ctx context.Context, cutoff time.Time,
 	return len(ids), tx.Commit()
 }
 
-// attachmentsFollowReplies puts the attachments of replies that moved from or to
-// the tickets on the ticket their reply is on. Merges used to leave them on the
-// merged ticket, and they must be purged with their reply, not before it.
-func (rs *RetentionService) attachmentsFollowReplies(ctx context.Context, db interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}, ids []any) error {
-	a, r, in := rs.t("attachments"), rs.t("replies"), "("+placeholders(len(ids))+")"
-	_, err := db.ExecContext(ctx, rs.q("UPDATE "+a+" SET ticket_id = (SELECT r.ticket_id FROM "+r+" r WHERE r.id = "+a+".reply_id)"+
-		" WHERE (ticket_id IN "+in+" OR reply_id IN (SELECT id FROM "+r+" WHERE ticket_id IN "+in+"))"+
-		" AND EXISTS (SELECT 1 FROM "+r+" r WHERE r.id = "+a+".reply_id AND r.ticket_id <> "+a+".ticket_id)"), append(slices.Clone(ids), ids...)...)
+// attachmentsFollowMerges puts the attachments that merges used to leave on the
+// merged ticket on the ticket their reply moved to: they are to be purged with
+// that one. Without a merge from the one to the other the attachment stays, as
+// its reply may be gone and the id in use by another.
+func (rs *RetentionService) attachmentsFollowMerges(ctx context.Context) error {
+	a, r, t := rs.t("attachments"), rs.t("replies"), rs.t("tickets")
+	_, err := rs.db.ExecContext(ctx, `WITH RECURSIVE merged (source, target) AS (
+			SELECT id, merged_into_id FROM `+t+` WHERE merged_into_id IS NOT NULL
+			UNION SELECT m.source, t.merged_into_id FROM merged m JOIN `+t+` t ON t.id = m.target WHERE t.merged_into_id IS NOT NULL
+		)
+		UPDATE `+a+` SET ticket_id = (SELECT r.ticket_id FROM `+r+` r WHERE r.id = `+a+`.reply_id)
+		WHERE ticket_id IN (SELECT source FROM merged) AND EXISTS (
+			SELECT 1 FROM `+r+` r JOIN merged m ON m.target = r.ticket_id WHERE r.id = `+a+`.reply_id AND m.source = `+a+`.ticket_id)`)
 	return err
 }
 
@@ -480,6 +482,7 @@ func (rs *RetentionService) deleteTicketRows(ctx context.Context, tx *sql.Tx, id
 		{"DELETE FROM " + rs.t("ticket_links") + " WHERE parent_ticket_id IN " + in + " OR child_ticket_id IN " + in, twice},
 		{"DELETE FROM " + rs.t("custom_field_values") + " WHERE entity_type = 'ticket' AND entity_id IN " + in, ids},
 		{"DELETE FROM " + rs.t("attachments") + " WHERE ticket_id IN " + in, ids},
+		{"UPDATE " + rs.t("attachments") + " SET reply_id = NULL WHERE reply_id IN (SELECT id FROM " + rs.t("replies") + " WHERE ticket_id IN " + in + ")", ids},
 		{"DELETE FROM " + rs.t("replies") + " WHERE ticket_id IN " + in, ids},
 		{"DELETE FROM " + rs.t("ticket_tags") + " WHERE ticket_id IN " + in, ids},
 		{"DELETE FROM " + rs.t("ticket_followers") + " WHERE ticket_id IN " + in, ids},

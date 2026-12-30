@@ -349,3 +349,77 @@ func TestNewsletterHandler_ClickFollowsOnlyMailedLinks(t *testing.T) {
 		t.Error("the link key changes")
 	}
 }
+
+type noopMailer struct{}
+
+func (noopMailer) SendNewsletter(context.Context, newsletter.MailMessage) error { return nil }
+
+// "Send now" that fails leaves the newsletter as it was, to be sent again.
+func TestNewsletterHandler_SendNowStartsAllOrNothing(t *testing.T) {
+	h, db, store := newsletterHandlerTest(t, nil)
+	defer db.Close()
+	h.mailer = noopMailer{}
+	ctx := context.Background()
+	list := &models.NewsletterList{Name: "List", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	contact := &models.Contact{Email: "a@example.test"}
+	if err := store.CreateContact(ctx, contact); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMember(ctx, list.ID, contact.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	send := func(handle http.HandlerFunc, id, subject string) int {
+		body := fmt.Sprintf(`{"subject":%q,"from_email":"from@example.test","target_list_id":%d,"status":"sending"}`, subject, list.ID)
+		req := httptest.NewRequest(http.MethodPost, "/admin/newsletters", strings.NewReader(body))
+		req.SetPathValue("newsletter", id)
+		rec := httptest.NewRecorder()
+		handle(rec, req)
+		return rec.Code
+	}
+	state := func() (id int64, status string, deliveries int) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT id, status, (SELECT COUNT(*) FROM escalated_newsletter_deliveries) FROM escalated_newsletters`).Scan(&id, &status, &deliveries); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := db.Exec(`ALTER TABLE escalated_newsletter_deliveries RENAME COLUMN ` + from + ` TO ` + to); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rename("tracking_token", "gone")
+	if code := send(h.CampaignStore, "", "S"); code != http.StatusInternalServerError {
+		t.Errorf("new: %d", code)
+	}
+	id, status, _ := state()
+	if status != "draft" {
+		t.Errorf("new one that failed is %s", status)
+	}
+	at := time.Now().Add(time.Hour)
+	if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_newsletters SET status = 'scheduled', scheduled_at = ?`), at); err != nil {
+		t.Fatal(err)
+	}
+	if code := send(h.CampaignUpdate, fmt.Sprint(id), "Edited"); code != http.StatusInternalServerError {
+		t.Errorf("scheduled: %d", code)
+	}
+	if n, err := store.GetNewsletter(ctx, id); err != nil || n.Status != models.NewsletterScheduled || n.ScheduledAt == nil || n.Subject != "S" {
+		t.Errorf("scheduled one that failed: %+v %v", n, err)
+	}
+
+	rename("gone", "tracking_token")
+	if code := send(h.CampaignUpdate, fmt.Sprint(id), "Edited"); code != http.StatusSeeOther {
+		t.Errorf("again: %d", code)
+	}
+	if _, status, deliveries := state(); status != "sending" || deliveries != 1 {
+		t.Errorf("sent now: %s with %d deliveries", status, deliveries)
+	}
+	if n, err := store.GetNewsletter(ctx, id); err != nil || n.Subject != "Edited" {
+		t.Errorf("the edit was not saved: %+v %v", n, err)
+	}
+}

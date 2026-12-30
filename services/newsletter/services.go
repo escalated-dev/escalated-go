@@ -3,7 +3,9 @@ package newsletter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strings"
 	"sync"
@@ -230,14 +232,25 @@ func NewNewsletterPlanner(store *SQLStore, segments *ContactSegmentResolver, bou
 	return &NewsletterPlanner{store: store, segments: segments, bounces: bounces}
 }
 
+// ErrNewsletterChanged is returned by Plan when the newsletter is no longer
+// as it was read: edited, rescheduled, or started by another process.
+var ErrNewsletterChanged = errors.New("the newsletter was changed meanwhile")
+
+// Plan starts sending the newsletter: it creates the deliveries and moves it
+// from its present status to sending, all or nothing.
 func (p *NewsletterPlanner) Plan(ctx context.Context, newsletter *models.Newsletter) error {
-	now := time.Now()
-	if err := p.store.SetNewsletterStatus(ctx, newsletter.ID, models.NewsletterSending, nil); err != nil {
+	return p.PlanEdited(ctx, newsletter, newsletter)
+}
+
+// PlanEdited is Plan that also saves an edit: current is the newsletter as it
+// was read, newsletter as it is to be sent. When it fails, current stands.
+func (p *NewsletterPlanner) PlanEdited(ctx context.Context, current, newsletter *models.Newsletter) error {
+	list, err := p.store.GetList(ctx, newsletter.TargetListID)
+	if err != nil {
 		return err
 	}
-	list, err := p.store.GetList(ctx, newsletter.TargetListID)
-	if err != nil || list == nil {
-		return err
+	if list == nil {
+		return fmt.Errorf("list %d does not exist", newsletter.TargetListID)
 	}
 	ids, err := p.segments.ResolveSendable(ctx, list)
 	if err != nil {
@@ -259,7 +272,7 @@ func (p *NewsletterPlanner) Plan(ctx context.Context, newsletter *models.Newslet
 	for _, e := range sendable {
 		sendableSet[strings.ToLower(e)] = true
 	}
-	total := 0
+	var deliveries []*models.NewsletterDelivery
 	for _, c := range contacts {
 		if !sendableSet[strings.ToLower(c.Email)] {
 			continue
@@ -268,20 +281,23 @@ func (p *NewsletterPlanner) Plan(ctx context.Context, newsletter *models.Newslet
 		if err != nil {
 			return err
 		}
-		d := &models.NewsletterDelivery{
-			NewsletterID:  newsletter.ID,
+		deliveries = append(deliveries, &models.NewsletterDelivery{
+			NewsletterID:  current.ID,
 			ContactID:     c.ID,
 			EmailAtSend:   c.Email,
 			Status:        models.DeliveryPending,
 			TrackingToken: token,
-			CreatedAt:     now,
-		}
-		if err := p.store.InsertDelivery(ctx, d); err != nil {
-			return err
-		}
-		total++
+		})
 	}
-	return p.store.SetNewsletterSummaryTotal(ctx, newsletter.ID, total)
+	started, err := p.store.startSending(ctx, current, newsletter, deliveries)
+	if err != nil {
+		return err
+	}
+	if !started {
+		return ErrNewsletterChanged
+	}
+	newsletter.Status = models.NewsletterSending
+	return nil
 }
 
 type DispatcherConfig struct {
@@ -653,6 +669,9 @@ func NewWorker(store *SQLStore, planner *NewsletterPlanner, dispatcher *Newslett
 	return &Worker{store: store, planner: planner, dispatcher: dispatcher, enabled: enabled}
 }
 
+// Tick plans the scheduled newsletters that are due and sends the next batch. A
+// newsletter that cannot be planned stays scheduled for the next tick and holds
+// up nothing else; the errors are returned together.
 func (w *Worker) Tick(ctx context.Context) error {
 	if w.enabled != nil && !w.enabled() {
 		return nil
@@ -662,15 +681,17 @@ func (w *Worker) Tick(ctx context.Context) error {
 	}
 	defer w.mu.Unlock()
 	due, err := w.store.ListScheduledDue(ctx, time.Now())
-	if err != nil {
-		return err
-	}
+	errs := []error{err}
 	for _, n := range due {
-		if err := w.planner.Plan(ctx, n); err != nil {
-			return err
+		err := w.planner.Plan(ctx, n)
+		if err == nil || errors.Is(err, ErrNewsletterChanged) {
+			continue
 		}
+		err = fmt.Errorf("newsletter %d could not be started: %w", n.ID, err)
+		log.Printf("escalated: %v", err)
+		errs = append(errs, err)
 	}
-	return w.dispatcher.DispatchBatch(ctx)
+	return errors.Join(append(errs, w.dispatcher.DispatchBatch(ctx))...)
 }
 
 func (w *Worker) Start(ctx context.Context) func() {
