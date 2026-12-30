@@ -390,10 +390,21 @@ func (d *NewsletterDispatcher) increment(now time.Time, count int) {
 	d.sent += count
 }
 
+// claim takes the next deliveries of the newsletters that are sending; those of
+// a paused one wait.
 func (d *NewsletterDispatcher) claim(ctx context.Context, limit int, now time.Time) ([]int64, error) {
-	q := fmt.Sprintf(`SELECT id FROM %s WHERE status=%s AND (next_attempt_at IS NULL OR next_attempt_at <= %s) ORDER BY id LIMIT %d`,
-		d.store.t("newsletter_deliveries"), d.store.p(1), d.store.p(2), limit)
-	rows, err := d.store.db.QueryContext(ctx, sqldialect.Rebind(d.store.db, q), models.DeliveryPending, now)
+	ids, err := d.claimable(ctx, limit, now)
+	if err != nil {
+		return nil, err
+	}
+	return d.claimIDs(ctx, ids, now)
+}
+
+func (d *NewsletterDispatcher) claimable(ctx context.Context, limit int, now time.Time) ([]int64, error) {
+	q := fmt.Sprintf(`SELECT id FROM %s WHERE status=%s AND (next_attempt_at IS NULL OR next_attempt_at <= %s)
+		AND newsletter_id IN (SELECT id FROM %s WHERE status=%s) ORDER BY id LIMIT %d`,
+		d.store.t("newsletter_deliveries"), d.store.p(1), d.store.p(2), d.store.t("newsletters"), d.store.p(3), limit)
+	rows, err := d.store.db.QueryContext(ctx, sqldialect.Rebind(d.store.db, q), models.DeliveryPending, now, models.NewsletterSending)
 	if err != nil {
 		return nil, err
 	}
@@ -406,18 +417,29 @@ func (d *NewsletterDispatcher) claim(ctx context.Context, limit int, now time.Ti
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil || len(ids) == 0 {
-		return ids, err
-	}
-	args := make([]any, 0, len(ids)+1)
-	args = append(args, now)
+	return ids, rows.Err()
+}
+
+// claimIDs claims the deliveries and returns those it got: a run that overlaps
+// this one, also in another process, may have listed the same.
+func (d *NewsletterDispatcher) claimIDs(ctx context.Context, ids []int64, now time.Time) ([]int64, error) {
+	q := fmt.Sprintf(`UPDATE %s SET status='%s', claimed_at=%s WHERE id=%s AND status='%s'
+		AND newsletter_id IN (SELECT id FROM %s WHERE status='%s')`,
+		d.store.t("newsletter_deliveries"), models.DeliveryQueued, d.store.p(1), d.store.p(2), models.DeliveryPending,
+		d.store.t("newsletters"), models.NewsletterSending)
+	var claimed []int64
 	for _, id := range ids {
-		args = append(args, id)
+		res, err := d.store.db.ExecContext(ctx, sqldialect.Rebind(d.store.db, q), now, id)
+		if err != nil {
+			return nil, err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return nil, err
+		} else if n > 0 {
+			claimed = append(claimed, id)
+		}
 	}
-	u := fmt.Sprintf(`UPDATE %s SET status='%s', claimed_at=%s WHERE id IN (%s) AND status='%s'`,
-		d.store.t("newsletter_deliveries"), models.DeliveryQueued, d.store.p(1), d.store.placeholders(2, len(ids)), models.DeliveryPending)
-	_, err = d.store.db.ExecContext(ctx, sqldialect.Rebind(d.store.db, u), args...)
-	return ids, err
+	return claimed, nil
 }
 
 func (d *NewsletterDispatcher) dispatchOne(ctx context.Context, id int64) error {

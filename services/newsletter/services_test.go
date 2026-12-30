@@ -379,3 +379,38 @@ func TestTickGoesOnAfterANewsletterThatCannotStart(t *testing.T) {
 		t.Errorf("the other newsletter is %s, %d mails sent, want 2 with the one that was waiting", status, mailer.sent)
 	}
 }
+
+func TestClaimTakesADeliveryOfASendingNewsletterOnce(t *testing.T) {
+	db, store, themes := newsletterTestDB(t)
+	defer db.Close()
+	ctx, now := context.Background(), time.Now()
+	list := &models.NewsletterList{Name: "Static", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	contact := seedContact(t, db, "a@example.test", false)
+	delivery := func(status string) int64 {
+		t.Helper()
+		d := &models.NewsletterDelivery{NewsletterID: seedNewsletter(t, db, list.ID, status), ContactID: contact, EmailAtSend: "a@example.test", Status: models.DeliveryPending, TrackingToken: status}
+		if err := store.InsertDelivery(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	paused, sending := delivery("paused"), delivery("sending")
+	dispatcher := NewNewsletterDispatcher(store, NewRenderer(Config{ThemesDir: themes}), &fakeMailer{}, DispatcherConfig{EnableNewsletters: true})
+
+	listed, err := dispatcher.claimable(ctx, 10, now)
+	if err != nil || len(listed) != 1 || listed[0] != sending {
+		t.Fatalf("listed %v, want only %d: %v", listed, sending, err)
+	}
+	// Two runs that listed the same; the newsletter of the other was paused
+	// since.
+	listed = append(listed, paused)
+	if got, err := dispatcher.claimIDs(ctx, listed, now); err != nil || len(got) != 1 || got[0] != sending {
+		t.Errorf("first run got %v: %v", got, err)
+	}
+	if got, err := dispatcher.claimIDs(ctx, listed, now); err != nil || len(got) != 0 {
+		t.Errorf("second run got %v: %v", got, err)
+	}
+}
