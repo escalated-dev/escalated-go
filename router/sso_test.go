@@ -97,6 +97,8 @@ func ssoOn(on bool, host *ssoHost, extra ...func(*escalated.Config)) func(*escal
 }
 
 func newSSOFixture(t *testing.T, on bool, extra ...func(*escalated.Config)) (*uiFixture, *ssoHost) {
+	// The clock tests need the default tolerance, whatever the environment says.
+	t.Setenv("ESCALATED_SSO_CLOCK_SKEW", "120")
 	t.Helper()
 	host := &ssoHost{users: map[string]models.UserID{"ada@example.com": uiAgent}}
 	f := newUIFixture(t, ssoOn(on, host, extra...))
