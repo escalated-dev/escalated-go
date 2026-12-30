@@ -22,7 +22,7 @@ func TestAdminRecordsUseTheConfiguredTablePrefix(t *testing.T) {
 		"chi":    func(e *escalated.Escalated) http.Handler { r := chi.NewRouter(); router.MountChi(r, e); return r },
 		"stdlib": func(e *escalated.Escalated) http.Handler { m := http.NewServeMux(); router.MountStdlib(m, e); return m },
 	} {
-		for _, prefix := range []string{"desk_", "escalated_desk_"} {
+		for _, prefix := range []string{"desk_", "esc", "escalated_desk_"} {
 			t.Run(name+" "+prefix, func(t *testing.T) { checkTablePrefix(t, prefix, mount) })
 		}
 	}

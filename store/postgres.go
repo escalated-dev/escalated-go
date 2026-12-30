@@ -157,6 +157,13 @@ func (s *PostgresStore) UpdateTicket(ctx context.Context, t *models.Ticket) erro
 			return sql.ErrNoRows
 		}
 	}
+	stmt := s.ticketUpdate(t)
+	_, err := ticketaccess.ExecContext(ctx, s.db, stmt.Query, stmt.Args...)
+	return err
+}
+
+// ticketUpdate is the statement of UpdateTicket.
+func (s *PostgresStore) ticketUpdate(t *models.Ticket) ticketaccess.Statement {
 	t.UpdatedAt = time.Now()
 	q := fmt.Sprintf(`UPDATE %s SET
 		subject=$1, description=$2, status=$3, priority=$4, ticket_type=$5, account_type=$6, account_id=$7,
@@ -166,15 +173,14 @@ func (s *PostgresStore) UpdateTicket(ctx context.Context, t *models.Ticket) erro
 		ticket_status_id=$20, snoozed_until=$21, snoozed_by=$22, status_before_snooze=$23
 		WHERE id=$24`, s.t("tickets"))
 
-	_, err := ticketaccess.ExecContext(ctx, s.db, q,
+	return ticketaccess.Statement{Query: q, Args: []any{
 		t.Subject, t.Description, t.Status, t.Priority, t.TicketType, t.AccountType, t.AccountID,
 		t.AssignedTo, t.DepartmentID, t.SLAPolicyID, t.MergedIntoID,
 		t.SLAFirstResponseDueAt, t.SLAResolutionDueAt, t.SLABreached,
 		t.FirstResponseAt, t.ResolvedAt, t.ClosedAt, t.Metadata, t.UpdatedAt,
 		t.TicketStatusID, t.SnoozedUntil, t.SnoozedBy, t.StatusBeforeSnooze,
 		t.ID,
-	)
-	return err
+	}}
 }
 
 func (s *PostgresStore) ListTickets(ctx context.Context, f models.TicketFilters) ([]*models.Ticket, int, error) {

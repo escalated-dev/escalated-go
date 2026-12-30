@@ -224,11 +224,20 @@ func (cs *ChatSessionService) TransferSession(ctx context.Context, session *mode
 		}
 	}
 
-	if err := cs.store.UpdateChatSession(ctx, session); err != nil {
-		return fmt.Errorf("updating chat session: %w", err)
-	}
-	if err := cs.store.UpdateTicket(ctx, t); err != nil {
-		return fmt.Errorf("updating chat ticket: %w", err)
+	// Both or neither, with a store that can; the built-in ones do.
+	if both, ok := cs.store.(interface {
+		UpdateChatSessionAndTicket(context.Context, *models.ChatSession, *models.Ticket) error
+	}); ok {
+		if err := both.UpdateChatSessionAndTicket(ctx, session, t); err != nil {
+			return fmt.Errorf("updating chat session and ticket: %w", err)
+		}
+	} else {
+		if err := cs.store.UpdateChatSession(ctx, session); err != nil {
+			return fmt.Errorf("updating chat session: %w", err)
+		}
+		if err := cs.store.UpdateTicket(ctx, t); err != nil {
+			return fmt.Errorf("updating chat ticket: %w", err)
+		}
 	}
 
 	var to []string

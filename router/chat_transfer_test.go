@@ -11,6 +11,7 @@ import (
 
 	escalated "github.com/escalated-dev/escalated-go"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
+	"github.com/escalated-dev/escalated-go/internal/testdb"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/ticketaccess"
 )
@@ -178,6 +179,23 @@ func TestChatTransferChecksTheAgentInTheNewDepartment(t *testing.T) {
 	}
 	if got, _ := f.esc.Store.GetChatSession(ctx, session.ID); got.AgentID == nil || *got.AgentID != "5" {
 		t.Errorf("the refused transfer moved the chat to %v", got.AgentID)
+	}
+	// The ticket cannot be saved: the chat stays too.
+	block, unblock := fmt.Sprintf(`CREATE TRIGGER blocked BEFORE UPDATE ON escalated_tickets WHEN NEW.department_id = %d BEGIN SELECT RAISE(ABORT, 'blocked'); END`, to), `DROP TRIGGER blocked`
+	if testdb.Dialect(t) != "sqlite" {
+		block, unblock = fmt.Sprintf(`ALTER TABLE escalated_tickets ADD CONSTRAINT blocked CHECK (department_id <> %d)`, to), `ALTER TABLE escalated_tickets DROP CONSTRAINT blocked`
+	}
+	if _, err := db.Exec(block); err != nil {
+		t.Fatal(err)
+	}
+	if code := transfer("6"); code != http.StatusInternalServerError {
+		t.Errorf("with a ticket that cannot be saved: %d, want 500", code)
+	}
+	if got, _ := f.esc.Store.GetChatSession(ctx, session.ID); got.AgentID == nil || *got.AgentID != "5" {
+		t.Errorf("the failed transfer moved the chat to %v", got.AgentID)
+	}
+	if _, err := db.Exec(unblock); err != nil {
+		t.Fatal(err)
 	}
 	if code := transfer("6"); code != http.StatusOK {
 		t.Errorf("to an agent of the new department: %d, want 200", code)
