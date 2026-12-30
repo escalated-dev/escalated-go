@@ -662,6 +662,13 @@ func (h *NewsletterHandler) mailedLink(r *http.Request, token, dest string) bool
 	if err != nil || d == nil {
 		return false
 	}
+	switch d.Status {
+	case models.DeliverySent, models.DeliveryBounced, models.DeliveryComplained:
+	default:
+		if d.SentAt == nil {
+			return false // nothing was mailed
+		}
+	}
 	n, err := h.store.GetNewsletter(ctx, d.NewsletterID)
 	if err != nil || n == nil {
 		return false

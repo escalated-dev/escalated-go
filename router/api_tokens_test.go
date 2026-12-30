@@ -417,6 +417,12 @@ func TestAPITokenUpdateRefusesAbilitiesChangedMeanwhile(t *testing.T) {
 				t.Errorf("after the conflict: %+v %v", got, err)
 			}
 			meanwhile = nil
+			// The id went to another token with the same abilities.
+			former := *got
+			former.TokenHash = "former"
+			if ok, err := tokens.UpdateChecked(ctx, &former, nil, []string{"*"}); ok || err != nil {
+				t.Errorf("another token: %v %v", ok, err)
+			}
 			if code := patch(`{"name":"New"}`); code >= 400 {
 				t.Errorf("rename: %d", code)
 			}

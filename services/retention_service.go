@@ -90,7 +90,9 @@ type RetentionService struct {
 // needs. Delete removes the file at a path Put returned. A file that is gone
 // already is not an error; a path that is not this storage's is one wrapping
 // errors.ErrUnsupported. It runs inside a database transaction, so it should
-// not use the same database.
+// not use the same database. A storage that gives several uploads the same path
+// must count its references and remove the file with the last one: an upload
+// that comes in at the same moment may not be seen here.
 type AttachmentDeleter interface {
 	Delete(ctx context.Context, path string) error
 }
@@ -314,6 +316,9 @@ func (rs *RetentionService) attachmentBatch(ctx context.Context, where string, a
 	return batch, rows.Err()
 }
 
+// attachmentStepLimit is how long deleting one file may hold its row.
+var attachmentStepLimit = 30 * time.Second
+
 // deleteAttachment deletes one attachment, and its file when no other
 // attachment uses it, in a transaction of its own: a file deleted earlier keeps
 // its row deleted whatever happens to the next one. When the file cannot be
@@ -321,11 +326,16 @@ func (rs *RetentionService) attachmentBatch(ctx context.Context, where string, a
 // counts as deleted. It reports whether the row was deleted.
 //
 // The row must still be the one that was listed and match where, as SQLite may
-// give its id to a new attachment. Cancelling ctx does not stop a step that has
-// begun, so it cannot bring back a row whose file is gone. A failed commit can:
-// the next purge then deletes that row.
+// give its id to a new attachment. Cancelling ctx works until the row is locked.
+// From then on only attachmentStepLimit ends the step, so a cancelled purge does
+// not bring back a row whose file is gone. A failed commit can: the next purge
+// then deletes that row.
 func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttachment, where string, args []any, still func(*sql.Tx, int64) (bool, error)) (bool, error) {
-	ctx = context.WithoutCancel(ctx)
+	caller := ctx
+	ctx, cancel := context.WithCancel(context.WithoutCancel(caller))
+	defer cancel()
+	release := context.AfterFunc(caller, cancel)
+	defer release()
 	tx, err := rs.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -344,6 +354,11 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
+	if !release() {
+		return false, caller.Err()
+	}
+	limit := time.AfterFunc(attachmentStepLimit, cancel)
+	defer limit.Stop()
 	var others int
 	if err := tx.QueryRowContext(ctx, rs.q("SELECT COUNT(1) FROM "+rs.t("attachments")+" WHERE storage_path = ?"), a.path).Scan(&others); err != nil {
 		return false, err
@@ -357,6 +372,7 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 			log.Printf("escalated: data retention: attachment %d stays, its file could not be deleted: %v", a.id, err)
 			return false, nil
 		}
+		limit.Reset(attachmentStepLimit) // the file is gone: leave time to commit
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err

@@ -415,3 +415,55 @@ func TestPurgeExpiredDeletesTheFilesOfAttachments(t *testing.T) {
 		t.Errorf("files left: %v", files.files)
 	}
 }
+
+// hanging is a storage that does not answer.
+type hanging struct{}
+
+func (hanging) Delete(ctx context.Context, _ string) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(10 * time.Second):
+		return nil
+	}
+}
+
+func TestPurgeDoesNotWaitWithoutEnd(t *testing.T) {
+	f := newRetentionFixture(t)
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	a := expiredAttachment{id: f.attachment(ticket, "/a", old), ticket: ticket, path: "/a"}
+	f.rs.WithFiles(hanging{})
+	where, args := "created_at < ?", []any{now}
+
+	// For the storage: the row stays for the next run.
+	defer func(d time.Duration) { attachmentStepLimit = d }(attachmentStepLimit)
+	attachmentStepLimit = 50 * time.Millisecond
+	if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); ok || err != nil || f.count("attachments", "1 = 1") != 1 {
+		t.Errorf("hanging storage: %v %v", ok, err)
+	}
+
+	// For the database: the caller can still cancel.
+	f.db.SetMaxOpenConns(1)
+	busy, err := f.db.Conn(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.rs.deleteAttachment(ctx, a, where, args, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("deleted without a connection")
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("cancelling does not end the wait for a connection")
+	}
+	_ = busy.Close()
+}

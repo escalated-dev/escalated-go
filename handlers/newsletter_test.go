@@ -257,6 +257,19 @@ func TestNewsletterHandler_ClickFollowsOnlyMailedLinks(t *testing.T) {
 	refuses("unknown token", "other", unsigned(target))
 	refuses("signature of another delivery", "other", link)
 
+	// Nothing was mailed yet, or ever; old rows that were have no sent_at.
+	for _, status := range []models.NewsletterDeliveryStatus{models.DeliveryPending, models.DeliveryQueued, models.DeliverySuppressed, models.DeliveryFailed, models.DeliveryBounced, models.DeliveryComplained, models.DeliverySent} {
+		if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_newsletter_deliveries SET status = ?, sent_at = NULL`), string(status)); err != nil {
+			t.Fatal(err)
+		}
+		switch status {
+		case models.DeliverySent, models.DeliveryBounced, models.DeliveryComplained:
+			follows("unsigned link, "+string(status), "tok", unsigned(target))
+		default:
+			refuses("unsigned link, "+string(status), "tok", unsigned(target))
+		}
+	}
+
 	// The signature holds when the newsletter no longer shows the link.
 	if _, err := db.Exec(`UPDATE escalated_newsletters SET body_markdown = 'Gone'`); err != nil {
 		t.Fatal(err)

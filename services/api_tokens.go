@@ -152,7 +152,8 @@ func (s *APITokenService) Update(ctx context.Context, id int64, name *string, ab
 }
 
 // UpdateChecked is Update for a token whose abilities the caller has checked:
-// it reports false and changes nothing when they are no longer those.
+// it reports false and changes nothing when they are no longer those, or when
+// the id belongs to another token now.
 func (s *APITokenService) UpdateChecked(ctx context.Context, checked *models.APIToken, name *string, abilities []string) (bool, error) {
 	var stored string
 	err := s.DB.QueryRowContext(ctx, sqldialect.Rebind(s.DB, `SELECT COALESCE(abilities, '') FROM `+s.table()+` WHERE id = ?`), checked.ID).Scan(&stored)
@@ -171,7 +172,7 @@ func (s *APITokenService) UpdateChecked(ctx context.Context, checked *models.API
 	if !slices.Equal(current, checked.Abilities) {
 		return false, nil
 	}
-	return s.update(ctx, name, abilities, `id = ? AND COALESCE(abilities, '') = ?`, checked.ID, stored)
+	return s.update(ctx, name, abilities, `id = ? AND token = ? AND COALESCE(abilities, '') = ?`, checked.ID, checked.TokenHash, stored)
 }
 
 func (s *APITokenService) update(ctx context.Context, name *string, abilities []string, where string, args ...any) (bool, error) {
