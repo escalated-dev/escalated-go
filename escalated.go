@@ -578,6 +578,7 @@ func (e *Escalated) TicketAccessMiddleware(next http.Handler) http.Handler {
 func (e *Escalated) NewTicketService() *services.TicketService {
 	ts := services.NewTicketService(e.Store)
 	ts.Webhooks = services.NewWebhookDispatcher(e.Config.DB, nil)
+	ts.Webhooks.Prefix = e.Config.TablePrefix
 	ts.Workflows = services.NewWorkflowRunner(e.Config.DB, nil, e.Access)
 	ts.Workflows.Tickets = ts
 	ts.Notifications = e.Notifier

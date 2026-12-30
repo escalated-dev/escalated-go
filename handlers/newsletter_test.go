@@ -36,7 +36,8 @@ func newsletterHandlerTest(t *testing.T, permission func(*http.Request, string) 
 	newsRender := newsletter.NewRenderer(newsletter.Config{BaseURL: "https://app.test", ThemesDir: dir, DefaultTheme: "default", TrackingEnabled: false})
 	tracker := newsletter.NewNewsletterTracker(store, bounces)
 	h := NewNewsletterHandler(store, renderer.NewJSONRenderer(), newsRender, planner, tracker, nil,
-		func(*http.Request) models.UserID { return "user-1" }, permission,
+		// A number: PostgreSQL stores it in created_by, a BIGINT by default.
+		func(*http.Request) models.UserID { return "1" }, permission,
 		NewsletterHandlerConfig{Enabled: true, DefaultTheme: "default", ThemesDir: dir, TrackingEnabled: true, BatchSize: 50, RateLimitPerMinute: 60})
 	return h, db, store
 }

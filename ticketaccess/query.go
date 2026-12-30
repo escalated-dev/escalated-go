@@ -179,7 +179,8 @@ func scopedSQL(ctx context.Context, db *sql.DB, query string, args []any) (strin
 		var out strings.Builder
 		last := 0
 		for _, token := range lexSQL(query) {
-			if token.identifier && strings.HasPrefix(tokenName(token), "escalated_") {
+			// A prefix that itself starts with escalated_ may be there already.
+			if token.identifier && strings.HasPrefix(tokenName(token), "escalated_") && !strings.HasPrefix(tokenName(token), strings.ToLower(prefix)) {
 				out.WriteString(query[last:token.start])
 				out.WriteString(prefix + strings.TrimPrefix(tokenName(token), "escalated_"))
 				last = token.end

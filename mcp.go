@@ -116,12 +116,14 @@ func (e *Escalated) MCPHandler(tickets *services.TicketService) *handlers.MCPHan
 	if cfg.DB == nil {
 		return nil
 	}
+	canned := services.NewCannedResponseService(cfg.DB, nil)
+	canned.Prefix = cfg.TablePrefix
 	h := &handlers.MCPHandler{
 		Permissions: cfg.StaffPermissions,
 		Store:       e.Store,
 		Tickets:     tickets,
 		Settings:    e.MCPSettings(),
-		Canned:      services.NewCannedResponseService(cfg.DB, nil),
+		Canned:      canned,
 		UserName:    cfg.UserName,
 		UserEmail:   cfg.UserEmail,
 		Owner:       cfg.APITokenOwner,

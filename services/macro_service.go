@@ -133,8 +133,8 @@ func (s *MacroService) FindByID(id int64) (*models.Macro, error) {
 // Create inserts a new macro and returns it with its assigned ID.
 func (s *MacroService) Create(m *models.Macro) error {
 	now := time.Now()
-	res, err := sqldialect.ExecInsert(s.DB, `INSERT INTO escalated_macros (name, description, actions, is_shared, created_by, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	res, err := sqldialect.ExecInsert(s.DB, s.query(`INSERT INTO escalated_macros (name, description, actions, is_shared, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`),
 		m.Name, m.Description, m.Actions, m.IsShared, m.CreatedBy, now, now,
 	)
 	if err != nil {

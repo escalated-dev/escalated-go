@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -381,64 +380,53 @@ func TestTickGoesOnAfterANewsletterThatCannotStart(t *testing.T) {
 	}
 }
 
-func TestClaimTakesADeliveryOfASendingNewsletterOnce(t *testing.T) {
-	db, store, themes := newsletterTestDB(t)
-	defer db.Close()
-	ctx, now := context.Background(), time.Now()
-	list := &models.NewsletterList{Name: "Static", Kind: models.NewsletterListStatic}
-	if err := store.CreateList(ctx, list); err != nil {
-		t.Fatal(err)
-	}
-	contact := seedContact(t, db, "a@example.test", false)
-	delivery := func(status string) int64 {
-		t.Helper()
-		d := &models.NewsletterDelivery{NewsletterID: seedNewsletter(t, db, list.ID, status), ContactID: contact, EmailAtSend: "a@example.test", Status: models.DeliveryPending, TrackingToken: status}
-		if err := store.InsertDelivery(ctx, d); err != nil {
-			t.Fatal(err)
-		}
-		return d.ID
-	}
-	paused, sending := delivery("paused"), delivery("sending")
-	dispatcher := NewNewsletterDispatcher(store, NewRenderer(Config{ThemesDir: themes}), &fakeMailer{}, DispatcherConfig{EnableNewsletters: true})
+// hookMailer runs before on each mail, and keeps the addresses.
+type hookMailer struct {
+	to     []string
+	before func()
+}
 
-	listed, err := dispatcher.claimable(ctx, 10, now)
-	if err != nil || len(listed) != 1 || listed[0] != sending {
-		t.Fatalf("listed %v, want only %d: %v", listed, sending, err)
-	}
-	// The other run tried it meanwhile, and it is to be tried again later.
-	set := func(q string, args ...any) {
-		t.Helper()
-		if _, err := db.Exec(sqldialect.Rebind(db, q), args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	set(`UPDATE escalated_newsletter_deliveries SET next_attempt_at = ? WHERE id = ?`, now.Add(time.Hour), sending)
-	if got, err := dispatcher.claimIDs(ctx, listed, now); err != nil || len(got) != 0 {
-		t.Errorf("claimed before its next attempt %v: %v", got, err)
-	}
-	set(`UPDATE escalated_newsletter_deliveries SET next_attempt_at = NULL WHERE id = ?`, sending)
+func (m *hookMailer) SendNewsletter(_ context.Context, msg MailMessage) error {
+	m.to = append(m.to, msg.To)
+	m.before()
+	return nil
+}
 
-	// An error claims none.
-	if testdb.Dialect(t) == "sqlite" {
-		broken := delivery("sending-2")
-		set(`UPDATE escalated_newsletters SET status = 'sending' WHERE status = 'sending-2'`)
-		set(`CREATE TRIGGER broken BEFORE UPDATE ON escalated_newsletter_deliveries WHEN NEW.id = ` + fmt.Sprint(broken) + ` BEGIN SELECT RAISE(ABORT, 'broken'); END`)
-		if got, err := dispatcher.claimIDs(ctx, []int64{sending, broken}, now); err == nil || len(got) != 0 {
-			t.Errorf("after an error got %v: %v", got, err)
-		}
-		if d, err := store.GetDelivery(ctx, sending); err != nil || d.Status != models.DeliveryPending {
-			t.Errorf("after an error the first is claimed: %+v %v", d, err)
-		}
-		set(`DROP TRIGGER broken`)
-	}
-
-	// Two runs that listed the same; the newsletter of the other was paused
-	// since.
-	listed = append(listed, paused)
-	if got, err := dispatcher.claimIDs(ctx, listed, now); err != nil || len(got) != 1 || got[0] != sending {
-		t.Errorf("first run got %v: %v", got, err)
-	}
-	if got, err := dispatcher.claimIDs(ctx, listed, now); err != nil || len(got) != 0 {
-		t.Errorf("second run got %v: %v", got, err)
+// Each delivery is claimed right before it is mailed: what happened to the others
+// of the batch meanwhile counts.
+func TestDispatchClaimsEachDeliveryRightBeforeItsMail(t *testing.T) {
+	for name, meanwhile := range map[string]string{
+		"taken by another run":    `UPDATE escalated_newsletter_deliveries SET status = 'queued' WHERE email_at_send = 'b@example.test'`,
+		"to be tried again later": `UPDATE escalated_newsletter_deliveries SET next_attempt_at = '2999-01-01 00:00:00' WHERE email_at_send = 'b@example.test'`,
+		"newsletter paused":       `UPDATE escalated_newsletters SET status = 'paused'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, store, themes := newsletterTestDB(t)
+			defer db.Close()
+			ctx := context.Background()
+			list := &models.NewsletterList{Name: "Static", Kind: models.NewsletterListStatic}
+			if err := store.CreateList(ctx, list); err != nil {
+				t.Fatal(err)
+			}
+			newsletter := seedNewsletter(t, db, list.ID, "sending")
+			for _, to := range []string{"a@example.test", "b@example.test"} {
+				d := &models.NewsletterDelivery{NewsletterID: newsletter, ContactID: seedContact(t, db, to, false), EmailAtSend: to, Status: models.DeliveryPending, TrackingToken: to}
+				if err := store.InsertDelivery(ctx, d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mailer := &hookMailer{before: func() {
+				if _, err := db.Exec(meanwhile); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			dispatcher := NewNewsletterDispatcher(store, NewRenderer(Config{ThemesDir: themes}), mailer, DispatcherConfig{EnableNewsletters: true})
+			if err := dispatcher.DispatchBatch(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(mailer.to) != 1 || mailer.to[0] != "a@example.test" {
+				t.Errorf("mailed %v, want only a@example.test", mailer.to)
+			}
+		})
 	}
 }

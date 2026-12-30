@@ -16,6 +16,8 @@ import (
 type CannedResponseService struct {
 	DB     *sql.DB
 	Logger *log.Logger
+	// Prefix is the table prefix ("escalated_" when empty).
+	Prefix string
 }
 
 // NewCannedResponseService constructs a service with the given DB and a
@@ -25,6 +27,10 @@ func NewCannedResponseService(db *sql.DB, logger *log.Logger) *CannedResponseSer
 		logger = log.Default()
 	}
 	return &CannedResponseService{DB: db, Logger: logger}
+}
+
+func (s *CannedResponseService) query(query string) string {
+	return sqldialect.Rebind(s.DB, withTablePrefix(s.Prefix, query))
 }
 
 // cannedRowScanner is satisfied by both *sql.Row and *sql.Rows.
@@ -59,7 +65,7 @@ func scanCannedResponse(sc cannedRowScanner) (models.CannedResponse, error) {
 // admin surface, which is not visibility-scoped.
 func (s *CannedResponseService) ListAll() ([]models.CannedResponse, error) {
 	rows, err := s.DB.Query(
-		sqldialect.Rebind(s.DB, `SELECT id, title, body, category, is_shared, created_by, created_at, updated_at
+		s.query(`SELECT id, title, body, category, is_shared, created_by, created_at, updated_at
 		   FROM escalated_canned_responses
 		  ORDER BY title ASC`),
 	)
@@ -83,7 +89,7 @@ func (s *CannedResponseService) ListAll() ([]models.CannedResponse, error) {
 // responses plus responses they created themselves.
 func (s *CannedResponseService) ListForAgent(agentID models.UserID) ([]models.CannedResponse, error) {
 	rows, err := s.DB.Query(
-		sqldialect.Rebind(s.DB, `SELECT id, title, body, category, is_shared, created_by, created_at, updated_at
+		s.query(`SELECT id, title, body, category, is_shared, created_by, created_at, updated_at
 		   FROM escalated_canned_responses
 		  WHERE is_shared = TRUE OR created_by = ?
 		  ORDER BY title ASC`),
@@ -108,7 +114,7 @@ func (s *CannedResponseService) ListForAgent(agentID models.UserID) ([]models.Ca
 // FindByID returns the response with the given id or sql.ErrNoRows.
 func (s *CannedResponseService) FindByID(id int64) (*models.CannedResponse, error) {
 	c, err := scanCannedResponse(s.DB.QueryRow(
-		sqldialect.Rebind(s.DB, `SELECT id, title, body, category, is_shared, created_by, created_at, updated_at
+		s.query(`SELECT id, title, body, category, is_shared, created_by, created_at, updated_at
 		   FROM escalated_canned_responses
 		  WHERE id = ?`),
 		id,
@@ -122,8 +128,8 @@ func (s *CannedResponseService) FindByID(id int64) (*models.CannedResponse, erro
 // Create inserts a new canned response and returns it with its assigned ID.
 func (s *CannedResponseService) Create(c *models.CannedResponse) error {
 	now := time.Now()
-	res, err := sqldialect.ExecInsert(s.DB, `INSERT INTO escalated_canned_responses (title, body, category, is_shared, created_by, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	res, err := sqldialect.ExecInsert(s.DB, s.query(`INSERT INTO escalated_canned_responses (title, body, category, is_shared, created_by, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`),
 		c.Title, c.Body, c.Category, c.IsShared, c.CreatedBy, now, now,
 	)
 	if err != nil {
@@ -142,7 +148,7 @@ func (s *CannedResponseService) Create(c *models.CannedResponse) error {
 // Update saves changes to the given canned response.
 func (s *CannedResponseService) Update(c *models.CannedResponse) error {
 	_, err := s.DB.Exec(
-		sqldialect.Rebind(s.DB, `UPDATE escalated_canned_responses
+		s.query(`UPDATE escalated_canned_responses
 		    SET title = ?, body = ?, category = ?, is_shared = ?, updated_at = ?
 		  WHERE id = ?`),
 		c.Title, c.Body, c.Category, c.IsShared, time.Now(), c.ID,
@@ -152,6 +158,6 @@ func (s *CannedResponseService) Update(c *models.CannedResponse) error {
 
 // Delete removes the canned response with the given id.
 func (s *CannedResponseService) Delete(id int64) error {
-	_, err := s.DB.Exec(sqldialect.Rebind(s.DB, `DELETE FROM escalated_canned_responses WHERE id = ?`), id)
+	_, err := s.DB.Exec(s.query(`DELETE FROM escalated_canned_responses WHERE id = ?`), id)
 	return err
 }

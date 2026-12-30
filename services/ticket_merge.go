@@ -34,9 +34,7 @@ type TicketMergeService struct {
 }
 
 func (m *TicketMergeService) q(query string) string {
-	if m.Prefix != "" && m.Prefix != "escalated_" {
-		query = strings.ReplaceAll(query, "escalated_", m.Prefix)
-	}
+	query = withTablePrefix(m.Prefix, query)
 	return sqldialect.Rebind(m.DB, query)
 }
 
@@ -155,4 +153,13 @@ func (m *TicketMergeService) SearchTargets(ctx context.Context, term string) ([]
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// withTablePrefix turns the escalated_ of the table names in query into prefix,
+// when one is set.
+func withTablePrefix(prefix, query string) string {
+	if prefix == "" || prefix == "escalated_" {
+		return query
+	}
+	return strings.ReplaceAll(query, "escalated_", prefix)
 }

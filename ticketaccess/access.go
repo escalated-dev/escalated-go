@@ -108,8 +108,14 @@ func (a *Access) ForUser(ctx context.Context, user User) (context.Context, error
 }
 func (a *Access) Middleware(agentCheck, adminCheck func(*http.Request) bool, userID func(*http.Request) models.UserID) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		if !a.Restricted() {
+		if a == nil {
 			return next
+		}
+		if !a.Restricted() {
+			// Everyone sees every ticket, but the queries still need the table prefix.
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), accessKey{}, a)))
+			})
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx, err := a.ForUser(r.Context(), User{ID: userID(r), Agent: agentCheck(r), Admin: adminCheck(r), Model: r})
@@ -124,6 +130,16 @@ func (a *Access) Middleware(agentCheck, adminCheck func(*http.Request) bool, use
 
 // CanViewUser reloads the host identity and current membership at delivery time.
 func (a *Access) CanViewUser(ctx context.Context, id models.UserID, ticketID int64, staffOnly bool) bool {
+	return a.canViewUser(ctx, id, ticketID, nil, staffOnly)
+}
+
+// CanViewUserIn is CanViewUser for the ticket as it will be once it is moved to
+// the department.
+func (a *Access) CanViewUserIn(ctx context.Context, id models.UserID, ticketID, departmentID int64, staffOnly bool) bool {
+	return a.canViewUser(ctx, id, ticketID, &departmentID, staffOnly)
+}
+
+func (a *Access) canViewUser(ctx context.Context, id models.UserID, ticketID int64, departmentID *int64, staffOnly bool) bool {
 	if !a.Restricted() {
 		return true
 	}
@@ -141,13 +157,23 @@ func (a *Access) CanViewUser(ctx context.Context, id models.UserID, ticketID int
 	if err != nil {
 		return false
 	}
+	var found int
+	if actor := Current(scoped); departmentID != nil && actor != nil && actor.Departments {
+		member := "SELECT 1 FROM " + a.Prefix + "department_agent WHERE department_id = ? AND CAST(agent_id AS TEXT) = ?"
+		if a.DB.QueryRowContext(ctx, sqldialect.Rebind(a.DB, member), *departmentID, string(id)).Scan(&found) != nil {
+			return false
+		}
+		// The department is settled; the account still has to match.
+		moved := *actor
+		moved.Departments = false
+		scoped = WithActor(scoped, &moved)
+	}
 	q := "SELECT 1 FROM " + a.Prefix + "tickets WHERE id = ?"
 	args := []any{ticketID}
 	if !user.Agent && !user.Admin {
 		q += " AND CAST(requester_id AS TEXT) = ?"
 		args = append(args, string(id))
 	}
-	var found int
 	return QueryRowContext(scoped, a.DB, sqldialect.Rebind(a.DB, q), args...).Scan(&found) == nil
 }
 func (a *Access) Recipients(ctx context.Context, ticketID int64, ids []models.UserID) []models.UserID {

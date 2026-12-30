@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	escalated "github.com/escalated-dev/escalated-go"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/models"
+	"github.com/escalated-dev/escalated-go/ticketaccess"
 )
 
 // Chat transfer (escalated-laravel ChatController::transfer and
@@ -133,6 +135,58 @@ func TestChatTransferToAgentAndDepartment(t *testing.T) {
 	ticket, _ := f.esc.Store.GetTicket(ctx, ticketID)
 	if session.AgentID == nil || *session.AgentID != "6" || ticket.DepartmentID == nil || *ticket.DepartmentID != dept {
 		t.Errorf("session agent %v, ticket department %v", session.AgentID, ticket.DepartmentID)
+	}
+}
+
+// With department visibility on, the agent has to be in the department the chat
+// goes to, not in the one it leaves.
+func TestChatTransferChecksTheAgentInTheNewDepartment(t *testing.T) {
+	f := newConsoleFixture(t, "chi", func(c *escalated.Config) {
+		c.Mailer = newCodeMailer()
+		c.Visibility = "department"
+		c.TicketAccessUserResolver = func(_ context.Context, id models.UserID) (*ticketaccess.User, error) {
+			return &ticketaccess.User{ID: id, Agent: true}, nil
+		}
+	})
+	ctx, db := context.Background(), f.esc.Config.DB
+	from := &models.Department{Name: "Support", Slug: "support", IsActive: true}
+	if err := f.esc.Store.CreateDepartment(ctx, from); err != nil {
+		t.Fatal(err)
+	}
+	to := transferDepartment(t, f)
+	for agent, department := range map[string]int64{"5": from.ID, "8": from.ID, "6": to} {
+		if _, err := db.Exec(sqldialect.Rebind(db, `INSERT INTO escalated_department_agent (department_id, agent_id) VALUES (?, ?)`), department, agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ticket := &models.Ticket{Subject: "Chat", Description: "Hello", TicketType: "question", DepartmentID: &from.ID}
+	if err := f.esc.Store.CreateTicket(ctx, ticket); err != nil {
+		t.Fatal(err)
+	}
+	five := models.UserID("5")
+	session := &models.ChatSession{TicketID: ticket.ID, AgentID: &five, Status: models.ChatStatusActive}
+	if err := f.esc.Store.CreateChatSession(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	transfer := func(agent string) int {
+		code, _ := f.call(t, "5", http.MethodPost, fmt.Sprintf("/agent/chat/%d/transfer", session.ID), map[string]any{"agent_id": agent, "department_id": to})
+		return code
+	}
+
+	if code := transfer("8"); code != http.StatusUnprocessableEntity {
+		t.Errorf("to an agent who is only in the old department: %d, want 422", code)
+	}
+	if got, _ := f.esc.Store.GetChatSession(ctx, session.ID); got.AgentID == nil || *got.AgentID != "5" {
+		t.Errorf("the refused transfer moved the chat to %v", got.AgentID)
+	}
+	if code := transfer("6"); code != http.StatusOK {
+		t.Errorf("to an agent of the new department: %d, want 200", code)
+	}
+	if got, _ := f.esc.Store.GetChatSession(ctx, session.ID); got.AgentID == nil || *got.AgentID != "6" {
+		t.Errorf("the transfer moved the chat to %v, want 6", got.AgentID)
+	}
+	if got, _ := f.esc.Store.GetTicket(ctx, ticket.ID); got.DepartmentID == nil || *got.DepartmentID != to {
+		t.Errorf("the ticket is in department %v, want %d", got.DepartmentID, to)
 	}
 }
 

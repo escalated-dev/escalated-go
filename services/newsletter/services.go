@@ -351,12 +351,23 @@ func (d *NewsletterDispatcher) DispatchBatch(ctx context.Context) error {
 	allowance := d.allowance(now)
 	if allowance > 0 {
 		limit := min(d.cfg.BatchSize, allowance)
-		ids, err := d.claim(ctx, limit, now)
+		ids, err := d.claimable(ctx, limit, now)
 		if err != nil {
 			return err
 		}
-		d.increment(now, len(ids))
 		for _, id := range ids {
+			at := time.Now()
+			if d.allowance(at) < 1 {
+				break // another run used up this minute
+			}
+			claimed, err := d.claim(ctx, id, at)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				continue
+			}
+			d.increment(at, 1)
 			if err := d.dispatchOne(ctx, id); err != nil {
 				return err
 			}
@@ -390,16 +401,8 @@ func (d *NewsletterDispatcher) increment(now time.Time, count int) {
 	d.sent += count
 }
 
-// claim takes the next deliveries of the newsletters that are sending; those of
-// a paused one wait.
-func (d *NewsletterDispatcher) claim(ctx context.Context, limit int, now time.Time) ([]int64, error) {
-	ids, err := d.claimable(ctx, limit, now)
-	if err != nil {
-		return nil, err
-	}
-	return d.claimIDs(ctx, ids, now)
-}
-
+// claimable lists the next deliveries of the newsletters that are sending; those
+// of a paused one wait.
 func (d *NewsletterDispatcher) claimable(ctx context.Context, limit int, now time.Time) ([]int64, error) {
 	q := fmt.Sprintf(`SELECT id FROM %s WHERE status=%s AND (next_attempt_at IS NULL OR next_attempt_at <= %s)
 		AND newsletter_id IN (SELECT id FROM %s WHERE status=%s) ORDER BY id LIMIT %d`,
@@ -420,35 +423,21 @@ func (d *NewsletterDispatcher) claimable(ctx context.Context, limit int, now tim
 	return ids, rows.Err()
 }
 
-// claimIDs claims the deliveries, all or none on an error, and returns those it
-// got: a run that overlaps this one, also in another process, may have listed the
-// same and even have tried them since. So the conditions are those of claimable.
-func (d *NewsletterDispatcher) claimIDs(ctx context.Context, ids []int64, now time.Time) ([]int64, error) {
+// claim takes one delivery right before it is mailed and says whether it got it.
+// Since it was listed, another run, also in another process, may have taken or
+// tried it, or its newsletter may have been paused. So the conditions are those of
+// claimable, and the claim is not older than the mail.
+func (d *NewsletterDispatcher) claim(ctx context.Context, id int64, now time.Time) (bool, error) {
 	q := fmt.Sprintf(`UPDATE %s SET status='%s', claimed_at=%s WHERE id=%s AND status='%s'
 		AND (next_attempt_at IS NULL OR next_attempt_at <= %s) AND newsletter_id IN (SELECT id FROM %s WHERE status='%s')`,
 		d.store.t("newsletter_deliveries"), models.DeliveryQueued, d.store.p(1), d.store.p(2), models.DeliveryPending,
 		d.store.p(3), d.store.t("newsletters"), models.NewsletterSending)
-	tx, err := d.store.db.BeginTx(ctx, nil)
+	res, err := d.store.db.ExecContext(ctx, sqldialect.Rebind(d.store.db, q), now, id, now)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	var claimed []int64
-	for _, id := range ids {
-		res, err := tx.ExecContext(ctx, sqldialect.Rebind(d.store.db, q), now, id, now)
-		if err != nil {
-			return nil, err
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return nil, err
-		} else if n > 0 {
-			claimed = append(claimed, id)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return claimed, nil
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 func (d *NewsletterDispatcher) dispatchOne(ctx context.Context, id int64) error {

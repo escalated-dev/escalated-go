@@ -57,6 +57,8 @@ var SupportedWebhookEvents = []string{
 // the request path.
 type WebhookDispatcher struct {
 	DB *sql.DB
+	// Prefix is the table prefix ("escalated_" when empty).
+	Prefix string
 	// Client sends deliveries. The default from NewWebhookDispatcher refuses to
 	// connect to loopback, private and link-local addresses and does not follow
 	// redirects. A host that replaces it takes over that policy.
@@ -94,6 +96,10 @@ type webhookEnvelope struct {
 	Timestamp string         `json:"timestamp"`
 }
 
+func (d *WebhookDispatcher) query(query string) string {
+	return sqldialect.Rebind(d.DB, withTablePrefix(d.Prefix, query))
+}
+
 // Dispatch delivers the event to every active webhook subscribed to it.
 //
 // It runs synchronously (including retries); callers that must not block the
@@ -104,7 +110,7 @@ func (d *WebhookDispatcher) Dispatch(event string, payload map[string]any) {
 	}
 
 	rows, err := d.DB.Query(
-		sqldialect.Rebind(d.DB, `SELECT id, url, events, secret, active FROM escalated_webhooks WHERE active = TRUE`),
+		d.query(`SELECT id, url, events, secret, active FROM escalated_webhooks WHERE active = TRUE`),
 	)
 	if err != nil {
 		d.logger().Printf("escalated webhook: list active: %v", err)
@@ -223,8 +229,8 @@ func (d *WebhookDispatcher) maybeRetry(w models.Webhook, event string, payload m
 // recordAttempt inserts a delivery row for this attempt and returns its id.
 func (d *WebhookDispatcher) recordAttempt(webhookID int64, event string, payloadJSON []byte, attempt int) int64 {
 	now := time.Now()
-	res, err := sqldialect.ExecInsert(d.DB, `INSERT INTO escalated_webhook_deliveries (webhook_id, event, payload, attempts, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+	res, err := sqldialect.ExecInsert(d.DB, d.query(`INSERT INTO escalated_webhook_deliveries (webhook_id, event, payload, attempts, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`),
 		webhookID, event, payloadJSON, attempt, now, now,
 	)
 	if err != nil {
@@ -247,7 +253,7 @@ func (d *WebhookDispatcher) recordResult(deliveryID int64, code int, respBody st
 		deliveredAt = now
 	}
 	if _, err := d.DB.Exec(
-		sqldialect.Rebind(d.DB, `UPDATE escalated_webhook_deliveries
+		d.query(`UPDATE escalated_webhook_deliveries
 		    SET response_code = ?, response_body = ?, attempts = ?, delivered_at = ?, updated_at = ?
 		  WHERE id = ?`),
 		code, respBody, attempt, deliveredAt, now, deliveryID,
@@ -260,7 +266,7 @@ func (d *WebhookDispatcher) findWebhook(id int64) (*models.Webhook, error) {
 	var w models.Webhook
 	var secret sql.NullString
 	err := d.DB.QueryRow(
-		sqldialect.Rebind(d.DB, `SELECT id, url, events, secret, active FROM escalated_webhooks WHERE id = ?`),
+		d.query(`SELECT id, url, events, secret, active FROM escalated_webhooks WHERE id = ?`),
 		id,
 	).Scan(&w.ID, &w.URL, &w.Events, &secret, &w.Active)
 	if err != nil {

@@ -185,8 +185,17 @@ func (cs *ChatSessionService) TransferSession(ctx context.Context, session *mode
 		return fmt.Errorf("transfer needs an agent or a department")
 	}
 	if toAgentID != nil {
-		if access := store.AccessFor(cs.store); access != nil && !access.CanViewUser(ctx, *toAgentID, session.TicketID, true) {
-			return ErrChatAgentCannotAccess
+		if access := store.AccessFor(cs.store); access != nil {
+			// With a department too, what counts is the ticket once it is there.
+			allowed := false
+			if toDepartmentID != nil {
+				allowed = access.CanViewUserIn(ctx, *toAgentID, session.TicketID, *toDepartmentID, true)
+			} else {
+				allowed = access.CanViewUser(ctx, *toAgentID, session.TicketID, true)
+			}
+			if !allowed {
+				return ErrChatAgentCannotAccess
+			}
 		}
 	}
 
