@@ -271,13 +271,16 @@ func (rs *RetentionService) purgeWithFiles(ctx context.Context, where string, ar
 	deleted := 0
 	var last int64
 	for {
-		batch, uses, err := rs.attachmentBatch(ctx, where, args, last)
+		batch, err := rs.attachmentBatch(ctx, where, args, last)
 		if err != nil || len(batch) == 0 {
 			return deleted, err
 		}
 		for _, a := range batch {
 			last = a.id
-			ok, err := rs.deleteAttachment(ctx, a, uses, still)
+			if err := ctx.Err(); err != nil {
+				return deleted, err
+			}
+			ok, err := rs.deleteAttachment(ctx, a, where, args, still)
 			if err != nil {
 				return deleted, err
 			}
@@ -293,45 +296,22 @@ type expiredAttachment struct {
 	path       string
 }
 
-// attachmentBatch reads the next attachments matching where, and how many
-// attachments use each of their files: one look at the table per batch, as
-// storage_path has no index.
-func (rs *RetentionService) attachmentBatch(ctx context.Context, where string, args []any, after int64) ([]expiredAttachment, map[string]int, error) {
+// attachmentBatch reads the next attachments matching where.
+func (rs *RetentionService) attachmentBatch(ctx context.Context, where string, args []any, after int64) ([]expiredAttachment, error) {
 	rows, err := rs.db.QueryContext(ctx, rs.q("SELECT id, COALESCE(ticket_id, 0), COALESCE(storage_path, '') FROM "+rs.t("attachments")+" WHERE "+where+" AND id > ? ORDER BY id LIMIT "+strconv.Itoa(purgeBatch)), append(slices.Clone(args), after)...)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	var batch []expiredAttachment
-	var paths []any
 	for rows.Next() {
 		var a expiredAttachment
 		if err := rows.Scan(&a.id, &a.ticket, &a.path); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		batch = append(batch, a)
-		paths = append(paths, a.path)
 	}
-	if err := rows.Err(); err != nil || len(batch) == 0 {
-		return nil, nil, err
-	}
-	_ = rows.Close() // before the next query: the pool may hold one connection
-
-	uses := map[string]int{}
-	used, err := rs.db.QueryContext(ctx, rs.q("SELECT storage_path, COUNT(1) FROM "+rs.t("attachments")+" WHERE storage_path <> '' AND storage_path IN ("+placeholders(len(paths))+") GROUP BY storage_path"), paths...)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer used.Close()
-	for used.Next() {
-		var path string
-		var n int
-		if err := used.Scan(&path, &n); err != nil {
-			return nil, nil, err
-		}
-		uses[path] = n
-	}
-	return batch, uses, used.Err()
+	return batch, rows.Err()
 }
 
 // deleteAttachment deletes one attachment, and its file when no other
@@ -339,7 +319,13 @@ func (rs *RetentionService) attachmentBatch(ctx context.Context, where string, a
 // its row deleted whatever happens to the next one. When the file cannot be
 // deleted the row stays for the next run, for which a file that is gone already
 // counts as deleted. It reports whether the row was deleted.
-func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttachment, uses map[string]int, still func(*sql.Tx, int64) (bool, error)) (bool, error) {
+//
+// The row must still be the one that was listed and match where, as SQLite may
+// give its id to a new attachment. Cancelling ctx does not stop a step that has
+// begun, so it cannot bring back a row whose file is gone. A failed commit can:
+// the next purge then deletes that row.
+func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttachment, where string, args []any, still func(*sql.Tx, int64) (bool, error)) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
 	tx, err := rs.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -351,14 +337,18 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 			return false, err
 		}
 	}
-	res, err := tx.ExecContext(ctx, rs.q("DELETE FROM "+rs.t("attachments")+" WHERE id = ?"), a.id)
+	res, err := tx.ExecContext(ctx, rs.q("DELETE FROM "+rs.t("attachments")+" WHERE id = ? AND COALESCE(ticket_id, 0) = ? AND COALESCE(storage_path, '') = ? AND "+where), append([]any{a.id, a.ticket, a.path}, args...)...)
 	if err != nil {
 		return false, err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	if uses[a.path] == 1 {
+	var others int
+	if err := tx.QueryRowContext(ctx, rs.q("SELECT COUNT(1) FROM "+rs.t("attachments")+" WHERE storage_path = ?"), a.path).Scan(&others); err != nil {
+		return false, err
+	}
+	if a.path != "" && others == 0 {
 		err := rs.files.Delete(ctx, a.path)
 		switch {
 		case errors.Is(err, errors.ErrUnsupported):
@@ -371,7 +361,6 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	uses[a.path]--
 	return true, nil
 }
 

@@ -347,9 +347,18 @@ func (h *APITokenHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	found, err := h.Tokens.Update(r.Context(), id, name, abilities)
+	var found bool
+	if abilities == nil {
+		found, err = h.Tokens.Update(r.Context(), id, name, nil)
+	} else {
+		found, err = h.Tokens.UpdateChecked(r.Context(), token, name, abilities)
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !found && abilities != nil {
+		http.Error(w, "The token was changed meanwhile. Reload the page and try again.", http.StatusConflict)
 		return
 	}
 	if !found {

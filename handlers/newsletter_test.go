@@ -264,6 +264,42 @@ func TestNewsletterHandler_ClickFollowsOnlyMailedLinks(t *testing.T) {
 	follows("signed link of a newsletter without it", "tok", link)
 	refuses("unsigned link of a newsletter without it", "tok", unsigned(target))
 
+	// What the mail took from a template counts only while that is unchanged.
+	tpl := &models.NewsletterTemplate{Name: "T", Theme: "default", BodyMarkdown: body}
+	if err := store.CreateTemplate(ctx, tpl); err != nil {
+		t.Fatal(err)
+	}
+	sent := time.Now().UTC()
+	set := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(sqldialect.Rebind(db, q), args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`UPDATE escalated_newsletter_deliveries SET sent_at = ?`, sent)
+	set(`UPDATE escalated_newsletters SET template_id = ?`, tpl.ID)
+	for _, c := range []struct {
+		what        string
+		body, theme any
+		uses        bool
+	}{
+		{"body of the template", nil, "default", true},
+		{"empty body of its own", "", "default", true},
+		{"theme of the template", body, nil, true},
+		{"empty theme of its own", body, "", true},
+		{"nothing of the template", body, "default", false},
+	} {
+		set(`UPDATE escalated_newsletters SET body_markdown = ?, theme = ?`, c.body, c.theme)
+		set(`UPDATE escalated_newsletter_templates SET updated_at = ?`, sent.Add(-time.Hour))
+		follows(c.what, "tok", unsigned(target))
+		set(`UPDATE escalated_newsletter_templates SET updated_at = ?`, sent.Add(time.Hour))
+		if c.uses {
+			refuses(c.what+", changed since", "tok", unsigned(target))
+		} else {
+			follows(c.what+", changed since", "tok", unsigned(target))
+		}
+	}
+
 	// Previews, test mails and the browser page link directly.
 	preview, err := render.Render(&models.NewsletterDelivery{TrackingToken: "preview"}, n, contact, nil)
 	if err != nil || strings.Contains(preview, "/n/c/") || !strings.Contains(preview, `href="`+target+`"`) {

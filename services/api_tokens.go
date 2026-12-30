@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
@@ -147,23 +148,52 @@ func (s *APITokenService) one(ctx context.Context, where string, arg any) (*mode
 // Update renames the token and/or replaces its abilities; nil leaves a field
 // as it is. Reports whether the token exists.
 func (s *APITokenService) Update(ctx context.Context, id int64, name *string, abilities []string) (bool, error) {
-	token, err := s.Get(ctx, id)
-	if err != nil || token == nil {
-		return false, err
+	return s.update(ctx, name, abilities, `id = ?`, id)
+}
+
+// UpdateChecked is Update for a token whose abilities the caller has checked:
+// it reports false and changes nothing when they are no longer those.
+func (s *APITokenService) UpdateChecked(ctx context.Context, checked *models.APIToken, name *string, abilities []string) (bool, error) {
+	var stored string
+	err := s.DB.QueryRowContext(ctx, sqldialect.Rebind(s.DB, `SELECT COALESCE(abilities, '') FROM `+s.table()+` WHERE id = ?`), checked.ID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	if name != nil {
-		token.Name = *name
-	}
-	if abilities != nil {
-		token.Abilities = abilities
-	}
-	encoded, err := json.Marshal(token.Abilities)
 	if err != nil {
 		return false, err
 	}
-	_, err = s.DB.ExecContext(ctx, sqldialect.Rebind(s.DB, `UPDATE `+s.table()+` SET name = ?, abilities = ?, updated_at = ? WHERE id = ?`),
-		token.Name, string(encoded), s.now().UTC(), id)
-	return err == nil, err
+	current := []string{}
+	if stored != "" {
+		if err := json.Unmarshal([]byte(stored), &current); err != nil {
+			return false, err
+		}
+	}
+	if !slices.Equal(current, checked.Abilities) {
+		return false, nil
+	}
+	return s.update(ctx, name, abilities, `id = ? AND COALESCE(abilities, '') = ?`, checked.ID, stored)
+}
+
+func (s *APITokenService) update(ctx context.Context, name *string, abilities []string, where string, args ...any) (bool, error) {
+	set, values := `updated_at = ?`, []any{s.now().UTC()}
+	if name != nil {
+		set += `, name = ?`
+		values = append(values, *name)
+	}
+	if abilities != nil {
+		encoded, err := json.Marshal(abilities)
+		if err != nil {
+			return false, err
+		}
+		set += `, abilities = ?`
+		values = append(values, string(encoded))
+	}
+	res, err := s.DB.ExecContext(ctx, sqldialect.Rebind(s.DB, `UPDATE `+s.table()+` SET `+set+` WHERE `+where), append(values, args...)...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // Delete revokes the token. Reports whether it existed.

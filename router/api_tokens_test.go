@@ -380,3 +380,49 @@ func TestAPITokenStaysWithinItsMakersPermissions(t *testing.T) {
 		})
 	}
 }
+
+// The abilities a change was checked against must still be there when it is
+// saved: a token narrowed meanwhile is not widened again.
+func TestAPITokenUpdateRefusesAbilitiesChangedMeanwhile(t *testing.T) {
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			var meanwhile func()
+			f := newUIFixture(t, func(cfg *escalated.Config) {
+				cfg.APITokensEnabled = true
+				cfg.APITokenOwner = func(context.Context, models.UserID) (*handlers.APITokenOwner, error) {
+					if meanwhile != nil {
+						meanwhile()
+					}
+					return &handlers.APITokenOwner{IsAgent: true, IsAdmin: true}, nil
+				}
+			})
+			h, ctx, tokens := f.mounts()[name], context.Background(), f.esc.APITokens()
+			token, _, err := tokens.Create(ctx, uiAgent, "T", []string{"agent", "admin"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			patch := func(body string) int {
+				return sendAPI(h, http.MethodPatch, "/escalated/admin/api-tokens/"+itoa(token.ID), uiAgent, "admin", body).Code
+			}
+			meanwhile = func() {
+				if _, err := tokens.Update(ctx, token.ID, nil, []string{"agent"}); err != nil {
+					t.Error(err)
+				}
+			}
+			if code := patch(`{"name":"New","abilities":["*"]}`); code != http.StatusConflict {
+				t.Errorf("changed meanwhile: %d", code)
+			}
+			got, err := tokens.Get(ctx, token.ID)
+			if err != nil || got.Name != "T" || len(got.Abilities) != 1 || got.Abilities[0] != "agent" {
+				t.Errorf("after the conflict: %+v %v", got, err)
+			}
+			meanwhile = nil
+			if code := patch(`{"name":"New"}`); code >= 400 {
+				t.Errorf("rename: %d", code)
+			}
+			if code := patch(`{"abilities":["*"]}`); code >= 400 {
+				t.Errorf("trying again: %d", code)
+			}
+		})
+	}
+}

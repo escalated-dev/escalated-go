@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - A newsletter can be edited only while it is a draft or scheduled. Editing or scheduling a scheduled one needs `newsletters.send`, not only `newsletters.manage`.
-- With roles & permissions on, an API token cannot be given to someone who holds permissions its maker lacks, or be widened that way later.
+- With roles & permissions on, an API token cannot be given to someone who holds permissions its maker lacks, or be widened that way later. A change of abilities is refused with 409 when they were changed meanwhile.
 - SAML sign-in finishes only in the browser that started it, through the new route `/sso/complete`. People must start on the same host name as the base URL. Sign-in started at the identity provider works as before where it is allowed.
 - `services.Broadcaster` without an authorization function refuses `ticket`, `chat` and `agent` channels, and `user.<id>` for anyone but that user. A host that mounts the broadcaster and passes no function must now pass one to use those channels. Nothing changes where ticket access is restricted, or where a function is passed.
 - Tracked newsletter links are signed. Links in mail already sent keep working when the newsletter contains the address and its template has not changed since; any other address shows a short page instead of redirecting.
@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The data retention purge also deletes attachment files, unless another attachment uses the same file. Set the new optional `Config.AttachmentFiles` to a storage with a `Delete` method. Without it, `Config.ImportAttachmentStorage` is used if it has one (`email.LocalFileStorage` now does), and otherwise files stay as before. A file that cannot be deleted keeps its record, and its ticket, for the next run.
+- The data retention purge also deletes attachment files, unless another attachment uses the same file. Set the new optional `Config.AttachmentFiles` to a storage with a `Delete` method. Without it, `Config.ImportAttachmentStorage` is used if it has one (`email.LocalFileStorage` now does), and otherwise files stay as before. A file that cannot be deleted keeps its record, and its ticket, for the next run. `Migrate` adds an index on the attachment path, which takes a moment on a very large table.
 - Newsletter previews, test mails and the browser page link directly to the address instead of through a tracking link.
 
 ## [0.2.20] - 2026-12-29

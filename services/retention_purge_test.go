@@ -308,30 +308,85 @@ func TestDeleteTicketsChecksThemAgain(t *testing.T) {
 	}
 }
 
-// One batch looks for shared files once, however many attachments it has.
-func TestAttachmentBatchCountsTheUsesOfItsFiles(t *testing.T) {
+// An attachment listed for the purge is deleted only while it is the one that
+// was listed, and its file only while no other attachment uses it.
+func TestDeleteAttachmentChecksItAgain(t *testing.T) {
 	f := newRetentionFixture(t)
 	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
 	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
 	f.exec(`DELETE FROM escalated_attachments`)
-	for range purgeBatch - 1 {
-		f.attachment(ticket, "/same", old)
+	files := &fakeFiles{files: map[string]bool{"/a": true, "/b": true, "/c": true, "/d": true}}
+	f.rs.WithFiles(files)
+	where, args := "created_at < ?", []any{now.AddDate(0, 0, -90)}
+	list := func(path string) expiredAttachment {
+		id := f.attachment(ticket, path, old)
+		batch, err := f.rs.attachmentBatch(f.ctx, where, args, id-1)
+		if err != nil || len(batch) != 1 {
+			t.Fatalf("list: %v %v", batch, err)
+		}
+		return batch[0]
 	}
-	f.attachment(ticket, "/shared", old)
-	f.attachment(ticket, "/later", old)
-	f.attachment(ticket, "/shared", now)
+	remove := func(what string, a expiredAttachment, want bool) {
+		t.Helper()
+		if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); err != nil || ok != want {
+			t.Errorf("%s: %v %v", what, ok, err)
+		}
+	}
 
-	batch, uses, err := f.rs.attachmentBatch(f.ctx, "created_at < ?", []any{now.AddDate(0, 0, -90)}, 0)
-	if err != nil || len(batch) != purgeBatch || uses["/same"] != purgeBatch-1 || uses["/shared"] != 2 || len(uses) != 2 {
-		t.Errorf("%d attachments, uses %v, %v", len(batch), uses, err)
+	// The id went to another attachment since.
+	a := list("/a")
+	f.exec(`UPDATE escalated_attachments SET created_at = ? WHERE id = ?`, now, a.id)
+	remove("newer one", a, false)
+	b := list("/b")
+	f.exec(`UPDATE escalated_attachments SET storage_path = '/other' WHERE id = ?`, b.id)
+	remove("another file", b, false)
+	c := list("/c")
+	f.exec(`UPDATE escalated_attachments SET ticket_id = ? WHERE id = ?`, f.ticket("RET-OTHER", models.StatusOpen, nil), c.id)
+	remove("another ticket", c, false)
+	if n := f.count("attachments", "id IN (?, ?, ?)", a.id, b.id, c.id); n != 3 || len(files.files) != 4 {
+		t.Errorf("%d attachments, files %v", n, files.files)
 	}
-	// A file used on both sides of a batch's end goes with its last row.
-	f.attachment(ticket, "/same", old)
+
+	// Another attachment started to use the file.
+	d := list("/d")
+	f.attachment(ticket, "/d", now)
+	remove("shared since", d, true)
+	if !files.files["/d"] {
+		t.Error("a file in use was deleted")
+	}
+}
+
+// cancelling stops the purge while it deletes a file.
+type cancelling struct {
+	*fakeFiles
+	cancel func()
+}
+
+func (s cancelling) Delete(ctx context.Context, path string) error {
+	s.cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.fakeFiles.Delete(ctx, path)
+}
+
+func TestCancelledPurgeFinishesTheAttachmentItIsAt(t *testing.T) {
+	f := newRetentionFixture(t)
 	f.set("retention_attachments", "90_days")
-	files := &fakeFiles{files: map[string]bool{"/same": true, "/shared": true, "/later": true}}
-	rep, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false)
-	if err != nil || rep.AttachmentsDeleted != purgeBatch+2 || len(files.files) != 1 || !files.files["/shared"] {
-		t.Errorf("%+v, files %v, %v", rep, files.files, err)
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(ticket, "/first", old)
+	f.attachment(ticket, "/second", old)
+	files := &fakeFiles{files: map[string]bool{"/first": true, "/second": true}}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+
+	if _, err := f.rs.WithFiles(cancelling{files, cancel}).PurgeExpired(ctx, now, false); !errors.Is(err, context.Canceled) {
+		t.Errorf("purge: %v", err)
+	}
+	if files.files["/first"] || !files.files["/second"] || f.count("attachments", "storage_path = '/first'") != 0 || f.count("attachments", "storage_path = '/second'") != 1 {
+		t.Errorf("files %v, %d attachments", files.files, f.count("attachments", "1 = 1"))
 	}
 }
 

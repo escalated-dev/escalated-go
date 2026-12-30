@@ -670,15 +670,17 @@ func (h *NewsletterHandler) mailedLink(r *http.Request, token, dest string) bool
 	if err != nil || c == nil {
 		return false
 	}
+	// The mail took its body or theme from the template where the newsletter has
+	// none of its own (Renderer). A template that is gone, cannot be read or was
+	// changed since then no longer tells what was mailed.
 	var tpl *models.NewsletterTemplate
-	if n.TemplateID != nil {
-		tpl, _ = h.store.GetTemplate(ctx, *n.TemplateID)
+	if n.TemplateID != nil && (n.BodyMarkdown == nil || *n.BodyMarkdown == "" || n.Theme == nil || *n.Theme == "") {
 		sent := d.CreatedAt
 		if d.SentAt != nil {
 			sent = *d.SentAt
 		}
-		// A template changed since then no longer tells what was mailed.
-		if n.BodyMarkdown == nil && tpl != nil && tpl.UpdatedAt.After(sent) {
+		tpl, err = h.store.GetTemplate(ctx, *n.TemplateID)
+		if err != nil || tpl == nil || tpl.UpdatedAt.After(sent) {
 			return false
 		}
 	}
