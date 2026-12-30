@@ -220,9 +220,9 @@ closed ticket past its period is deleted with its replies, attachment rows and
 the other rows pointing at it, without Laravel's 30-day grace period. Attachment
 files are deleted with their rows when `Config.AttachmentFiles` is set (or
 `Config.ImportAttachmentStorage` has a `Delete` method, as
-`email.LocalFileStorage` does), unless another attachment uses the same file (a
-storage that itself gives several uploads one path must count its references); a
-file that cannot be deleted keeps its row for the next run. Without either, the
+`email.LocalFileStorage` does), unless another attachment uses the same file.
+`Delete` is called once for a path, when the last attachment with it is gone, so
+a storage must not keep its own count per upload. A file that cannot be deleted keeps its row for the next run. Without either, the
 files are left alone. The database page is read-only:
 Escalated's connection is the `Config.DB` the host passes, so it lists that one
 connection (`default`), `pinnedByConfig` is true and a switch is refused.

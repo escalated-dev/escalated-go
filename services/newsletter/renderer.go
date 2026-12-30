@@ -194,6 +194,10 @@ func (r *Renderer) resolvePath(path string, c *models.Contact, d *models.Newslet
 		}
 		return name
 	case path == "contact.email":
+		// The address it was mailed to, which the contact may have changed since.
+		if d.ID != 0 && d.EmailAtSend != "" {
+			return d.EmailAtSend
+		}
 		return c.Email
 	case path == "unsubscribe_url":
 		return r.UnsubscribeURL(d)

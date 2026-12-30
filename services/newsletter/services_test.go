@@ -221,3 +221,24 @@ func TestLinkKeyGivesUpOnAStalledDatabase(t *testing.T) {
 		t.Error("no key once the database answers")
 	}
 }
+
+func TestLinkKeyFillsAnEmptySetting(t *testing.T) {
+	for name, empty := range map[string]any{"empty": "", "null": nil} {
+		t.Run(name, func(t *testing.T) {
+			db, store, _ := newsletterTestDB(t)
+			defer db.Close()
+			ctx := context.Background()
+			if err := store.SetSetting(ctx, "newsletter.link_key", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_settings SET value = ? WHERE key = 'newsletter.link_key'`), empty); err != nil {
+				t.Skipf("the column refuses it: %v", err)
+			}
+			key := string(store.LinkKey())
+			saved, err := store.GetSetting(ctx, "newsletter.link_key")
+			if err != nil || len(key) != 64 || saved != key {
+				t.Errorf("key %q, saved %q, %v", key, saved, err)
+			}
+		})
+	}
+}

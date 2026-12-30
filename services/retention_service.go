@@ -90,9 +90,9 @@ type RetentionService struct {
 // needs. Delete removes the file at a path Put returned. A file that is gone
 // already is not an error; a path that is not this storage's is one wrapping
 // errors.ErrUnsupported. It runs inside a database transaction, so it should
-// not use the same database. A storage that gives several uploads the same path
-// must count its references and remove the file with the last one: an upload
-// that comes in at the same moment may not be seen here.
+// not use the same database. Delete is called once for a path, when the last
+// attachment with it is gone, so a storage that gives several uploads the same
+// path must not keep its own count per upload.
 type AttachmentDeleter interface {
 	Delete(ctx context.Context, path string) error
 }
@@ -234,6 +234,9 @@ func (rs *RetentionService) purgeClosedTickets(ctx context.Context, now time.Tim
 		}
 		last = ids[len(ids)-1]
 		if rs.files != nil {
+			if err := rs.attachmentsFollowReplies(ctx, rs.db, ids); err != nil {
+				return deleted, err
+			}
 			still := func(tx *sql.Tx, ticket int64) (bool, error) {
 				ids, err := rs.lockExpired(ctx, tx, cutoff, []any{ticket}, false)
 				return len(ids) == 1, err
@@ -432,6 +435,9 @@ func (rs *RetentionService) deleteTickets(ctx context.Context, cutoff time.Time,
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := rs.attachmentsFollowReplies(ctx, tx, ids); err != nil {
+		return 0, err
+	}
 	ids, err = rs.lockExpired(ctx, tx, cutoff, ids, rs.files != nil)
 	if err != nil || len(ids) == 0 {
 		return 0, err
@@ -440,6 +446,19 @@ func (rs *RetentionService) deleteTickets(ctx context.Context, cutoff time.Time,
 		return 0, err
 	}
 	return len(ids), tx.Commit()
+}
+
+// attachmentsFollowReplies puts the attachments of replies that moved from or to
+// the tickets on the ticket their reply is on. Merges used to leave them on the
+// merged ticket, and they must be purged with their reply, not before it.
+func (rs *RetentionService) attachmentsFollowReplies(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, ids []any) error {
+	a, r, in := rs.t("attachments"), rs.t("replies"), "("+placeholders(len(ids))+")"
+	_, err := db.ExecContext(ctx, rs.q("UPDATE "+a+" SET ticket_id = (SELECT r.ticket_id FROM "+r+" r WHERE r.id = "+a+".reply_id)"+
+		" WHERE (ticket_id IN "+in+" OR reply_id IN (SELECT id FROM "+r+" WHERE ticket_id IN "+in+"))"+
+		" AND EXISTS (SELECT 1 FROM "+r+" r WHERE r.id = "+a+".reply_id AND r.ticket_id <> "+a+".ticket_id)"), append(slices.Clone(ids), ids...)...)
+	return err
 }
 
 // deleteTicketRows deletes the tickets and every row pointing at them.

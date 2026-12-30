@@ -229,8 +229,11 @@ func (s *SQLStore) LinkKey() []byte {
 	if err == nil && key == "" {
 		var fresh [32]byte
 		if _, err = rand.Read(fresh[:]); err == nil {
-			// Another process may make one at the same time: the first stays.
-			q := fmt.Sprintf(`INSERT INTO %s (key, value, created_at, updated_at) VALUES (%s,%s,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT (key) DO NOTHING`, s.t("settings"), s.p(1), s.p(2))
+			// Fills an empty value too. Another process may make a key at the
+			// same time: the first stays.
+			q := fmt.Sprintf(`INSERT INTO %s (key, value, created_at, updated_at) VALUES (%s,%s,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) 
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP WHERE %s.value IS NULL OR %s.value = ''`,
+				s.t("settings"), s.p(1), s.p(2), s.t("settings"), s.t("settings"))
 			if _, err = s.db.ExecContext(ctx, sqldialect.Rebind(s.db, q), setting, hex.EncodeToString(fresh[:])); err == nil {
 				key, err = s.GetSetting(ctx, setting)
 			}

@@ -21,9 +21,9 @@ var (
 )
 
 // TicketMergeService merges one ticket into another, as escalated-laravel's
-// TicketMergeService does: every reply moves from the source to the target,
-// each ticket gets an internal system note, and the source is closed with
-// merged_into_id pointing at the target. All of it commits together.
+// TicketMergeService does: every reply moves from the source to the target with
+// its attachments, each ticket gets an internal system note, and the source is
+// closed with merged_into_id pointing at the target. All of it commits together.
 type TicketMergeService struct {
 	DB *sql.DB
 	// Prefix is the table prefix ("escalated_" when empty).
@@ -93,6 +93,9 @@ func (m *TicketMergeService) Merge(ctx context.Context, sourceID int64, targetRe
 		args  []any
 	}{
 		{`UPDATE escalated_replies SET ticket_id = ? WHERE ticket_id = ?`, []any{target.id, source.id}},
+		// The files of a reply go with it, also those an earlier merge left.
+		{`UPDATE escalated_attachments SET ticket_id = ? WHERE ticket_id <> ? AND reply_id IN (SELECT id FROM escalated_replies WHERE ticket_id = ?)`,
+			[]any{target.id, target.id, target.id}},
 		{`INSERT INTO escalated_replies (ticket_id, body, is_internal, is_system, is_pinned, created_at, updated_at) VALUES (?, ?, TRUE, TRUE, FALSE, ?, ?)`,
 			[]any{target.id, fmt.Sprintf("Ticket %s was merged into this ticket.", source.reference), now, now}},
 		{`INSERT INTO escalated_replies (ticket_id, body, is_internal, is_system, is_pinned, created_at, updated_at) VALUES (?, ?, TRUE, TRUE, FALSE, ?, ?)`,

@@ -257,6 +257,27 @@ func TestNewsletterHandler_ClickFollowsOnlyMailedLinks(t *testing.T) {
 	refuses("unknown token", "other", unsigned(target))
 	refuses("signature of another delivery", "other", link)
 
+	// A link with the contact's address is the one mailed, whatever it is now.
+	personal := `<a href="` + target + `?for={{contact.email}}">Offer</a>`
+	for _, change := range []struct {
+		q   string
+		arg string
+	}{
+		{`UPDATE escalated_newsletters SET body_markdown = ?`, personal},
+		{`UPDATE escalated_contacts SET email = ?`, "new@example.test"},
+	} {
+		if _, err := db.Exec(sqldialect.Rebind(db, change.q), change.arg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := click("tok", unsigned(target+"?for=a@example.test")); rec.Code != http.StatusFound {
+		t.Errorf("link with the address mailed to: %d", rec.Code)
+	}
+	refuses("link with another address", "tok", unsigned(target+"?for=new@example.test"))
+	if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_newsletters SET body_markdown = ?`), body); err != nil {
+		t.Fatal(err)
+	}
+
 	// Nothing was mailed yet, or ever; old rows that were have no sent_at.
 	for _, status := range []models.NewsletterDeliveryStatus{models.DeliveryPending, models.DeliveryQueued, models.DeliverySuppressed, models.DeliveryFailed, models.DeliveryBounced, models.DeliveryComplained, models.DeliverySent} {
 		if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_newsletter_deliveries SET status = ?, sent_at = NULL`), string(status)); err != nil {

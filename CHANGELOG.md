@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The data retention purge also deletes attachment files, unless another attachment uses the same file. Set the new optional `Config.AttachmentFiles` to a storage with a `Delete` method. Without it, `Config.ImportAttachmentStorage` is used if it has one (`email.LocalFileStorage` now does), and otherwise files stay as before. A file that cannot be deleted keeps its record, and its ticket, for the next run. `Migrate` adds an index on the attachment path, which takes a moment on a very large table.
+- Merging a ticket moves the attachments of its replies along with them. They stayed on the merged ticket, so the data retention purge of that ticket deleted attachments still in use. The purge now also keeps those left by earlier merges and puts them on the ticket their reply is on.
 - Newsletter previews, test mails and the browser page link directly to the address instead of through a tracking link.
 
 ## [0.2.20] - 2026-12-29

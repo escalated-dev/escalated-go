@@ -155,8 +155,9 @@ func (s *APITokenService) Update(ctx context.Context, id int64, name *string, ab
 // it reports false and changes nothing when they are no longer those, or when
 // the id belongs to another token now.
 func (s *APITokenService) UpdateChecked(ctx context.Context, checked *models.APIToken, name *string, abilities []string) (bool, error) {
+	// The cast is for installs that made the column jsonb.
 	var stored string
-	err := s.DB.QueryRowContext(ctx, sqldialect.Rebind(s.DB, `SELECT COALESCE(abilities, '') FROM `+s.table()+` WHERE id = ?`), checked.ID).Scan(&stored)
+	err := s.DB.QueryRowContext(ctx, sqldialect.Rebind(s.DB, `SELECT COALESCE(CAST(abilities AS TEXT), '') FROM `+s.table()+` WHERE id = ?`), checked.ID).Scan(&stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -172,7 +173,7 @@ func (s *APITokenService) UpdateChecked(ctx context.Context, checked *models.API
 	if !slices.Equal(current, checked.Abilities) {
 		return false, nil
 	}
-	return s.update(ctx, name, abilities, `id = ? AND token = ? AND COALESCE(abilities, '') = ?`, checked.ID, checked.TokenHash, stored)
+	return s.update(ctx, name, abilities, `id = ? AND token = ? AND COALESCE(CAST(abilities AS TEXT), '') = ?`, checked.ID, checked.TokenHash, stored)
 }
 
 func (s *APITokenService) update(ctx context.Context, name *string, abilities []string, where string, args ...any) (bool, error) {
