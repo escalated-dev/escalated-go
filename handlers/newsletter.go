@@ -134,14 +134,7 @@ func (h *NewsletterHandler) CampaignStore(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if sendNow {
-		saved, err := h.store.GetNewsletter(r.Context(), n.ID)
-		if err == nil && saved == nil {
-			err = newsletter.ErrNewsletterChanged
-		}
-		if err == nil {
-			err = h.planner.Plan(r.Context(), saved)
-		}
-		if err != nil {
+		if err := h.planner.Plan(r.Context(), n); err != nil {
 			planFailed(w, err)
 			return
 		}

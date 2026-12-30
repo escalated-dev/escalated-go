@@ -393,6 +393,23 @@ func TestNewsletterHandler_SendNowStartsAllOrNothing(t *testing.T) {
 		}
 	}
 
+	// Someone edits the new one before it starts: nothing goes out.
+	if testdb.Dialect(t) == "sqlite" {
+		if _, err := db.Exec(`CREATE TRIGGER edited AFTER INSERT ON escalated_newsletters BEGIN UPDATE escalated_newsletters SET body_markdown = 'Other'; END`); err != nil {
+			t.Fatal(err)
+		}
+		code := send(h.CampaignStore, "", "S")
+		if _, status, deliveries := state(); code != http.StatusConflict || status != "draft" || deliveries != 0 {
+			t.Errorf("edited before it started: %d, %s with %d deliveries", code, status, deliveries)
+		}
+		if _, err := db.Exec(`DROP TRIGGER edited`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`DELETE FROM escalated_newsletters`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	rename("tracking_token", "gone")
 	if code := send(h.CampaignStore, "", "S"); code != http.StatusInternalServerError {
 		t.Errorf("new: %d", code)
@@ -421,5 +438,8 @@ func TestNewsletterHandler_SendNowStartsAllOrNothing(t *testing.T) {
 	}
 	if n, err := store.GetNewsletter(ctx, id); err != nil || n.Subject != "Edited" {
 		t.Errorf("the edit was not saved: %+v %v", n, err)
+	}
+	if code := send(h.CampaignStore, "", "New"); code != http.StatusSeeOther {
+		t.Errorf("new one sent now: %d", code)
 	}
 }

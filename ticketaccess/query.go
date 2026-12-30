@@ -35,6 +35,36 @@ func ExecContext(ctx context.Context, db *sql.DB, query string, args ...any) (sq
 	return db.ExecContext(ctx, query, args...)
 }
 
+// Statement is one statement of ExecTx.
+type Statement struct {
+	Query string
+	Args  []any
+}
+
+// ExecTx is ExecContext for several statements in one transaction. All are
+// scoped before it acquires a connection for the transaction.
+func ExecTx(ctx context.Context, db *sql.DB, statements ...Statement) error {
+	scoped := make([]Statement, len(statements))
+	for i, s := range statements {
+		query, args, err := scopedSQL(ctx, db, s.Query, s.Args)
+		if err != nil {
+			return err
+		}
+		scoped[i] = Statement{query, args}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, s := range scoped {
+		if _, err := tx.ExecContext(ctx, s.Query, s.Args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 type sqlToken struct {
 	text              string
 	start, end, depth int

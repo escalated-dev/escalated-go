@@ -233,7 +233,8 @@ func NewNewsletterPlanner(store *SQLStore, segments *ContactSegmentResolver, bou
 }
 
 // ErrNewsletterChanged is returned by Plan when the newsletter is no longer
-// as it was read: edited, rescheduled, or started by another process.
+// as it was read (edited, rescheduled, or started by another process), or is
+// neither a draft nor scheduled.
 var ErrNewsletterChanged = errors.New("the newsletter was changed meanwhile")
 
 // Plan starts sending the newsletter: it creates the deliveries and moves it

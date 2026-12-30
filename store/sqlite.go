@@ -426,14 +426,12 @@ func (s *SQLiteStore) UpdateReply(ctx context.Context, r *models.Reply) error {
 }
 
 func (s *SQLiteStore) DeleteReply(ctx context.Context, id int64) error {
-	// SQLite does this itself only with foreign_keys on, and may give the id to
-	// another reply.
-	if _, err := ticketaccess.ExecContext(ctx, s.db, fmt.Sprintf("UPDATE %s SET reply_id = NULL WHERE reply_id = ?", s.t("attachments")), id); err != nil {
-		return err
-	}
-	q := fmt.Sprintf("DELETE FROM %s WHERE id = ?", s.t("replies"))
-	_, err := ticketaccess.ExecContext(ctx, s.db, q, id)
-	return err
+	// SQLite clears reply_id itself only with foreign_keys on, and may give the
+	// id to another reply.
+	return ticketaccess.ExecTx(ctx, s.db,
+		ticketaccess.Statement{Query: fmt.Sprintf("UPDATE %s SET reply_id = NULL WHERE reply_id = ?", s.t("attachments")), Args: []any{id}},
+		ticketaccess.Statement{Query: fmt.Sprintf("DELETE FROM %s WHERE id = ?", s.t("replies")), Args: []any{id}},
+	)
 }
 
 // --- Departments ---

@@ -559,6 +559,17 @@ func TestDeletingAReplyClearsItFromItsAttachments(t *testing.T) {
 	if err := f.db.QueryRow(`SELECT MIN(id) FROM escalated_replies`).Scan(&reply); err != nil {
 		t.Fatal(err)
 	}
+	if testdb.Dialect(t) == "sqlite" {
+		// A reply that cannot be deleted keeps its attachments.
+		f.exec(`CREATE TRIGGER keep_replies BEFORE DELETE ON escalated_replies BEGIN SELECT RAISE(ABORT, 'kept'); END`)
+		if err := testdb.Store(t, f.db).DeleteReply(f.ctx, reply); err == nil {
+			t.Error("no error")
+		}
+		if f.count("attachments", "reply_id = ?", reply) != 1 {
+			t.Error("the attachment lost a reply that is still there")
+		}
+		f.exec(`DROP TRIGGER keep_replies`)
+	}
 	if err := testdb.Store(t, f.db).DeleteReply(f.ctx, reply); err != nil {
 		t.Fatal(err)
 	}

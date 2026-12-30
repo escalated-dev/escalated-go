@@ -336,6 +336,16 @@ func TestPlanStartsANewsletterWithAllItsDeliveriesOrNotAtAll(t *testing.T) {
 	if err := planner.Plan(ctx, &stale); !errors.Is(err, ErrNewsletterChanged) {
 		t.Errorf("planned twice: %v", err)
 	}
+	// Nor does the same caller, whatever has become of it.
+	for _, status := range []models.NewsletterStatus{models.NewsletterPaused, models.NewsletterSent, models.NewsletterFailed, models.NewsletterSending} {
+		if err := store.SetNewsletterStatus(ctx, nid, status, nil); err != nil {
+			t.Fatal(err)
+		}
+		n.Status = status
+		if err := planner.Plan(ctx, n); !errors.Is(err, ErrNewsletterChanged) {
+			t.Errorf("planned while %s: %v", status, err)
+		}
+	}
 	if status, rows := newsletterState(t, db, store, nid); status != models.NewsletterSending || rows != 2 {
 		t.Errorf("planned: %s with %d deliveries", status, rows)
 	}

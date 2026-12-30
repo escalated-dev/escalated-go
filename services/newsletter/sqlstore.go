@@ -308,12 +308,12 @@ func (s *SQLStore) UpdateNewsletterFrom(ctx context.Context, n *models.Newslette
 }
 
 // sameNewsletter reports whether a and b would send the same mail to the same
-// list at the same time.
+// list at the same time. PostgreSQL rounds times to microseconds.
 func sameNewsletter(a, b *models.Newsletter) bool {
 	return a.Subject == b.Subject && a.FromEmail == b.FromEmail && a.TargetListID == b.TargetListID &&
 		samePtr(a.FromName, b.FromName) && samePtr(a.ReplyTo, b.ReplyTo) && samePtr(a.TemplateID, b.TemplateID) &&
 		samePtr(a.Theme, b.Theme) && samePtr(a.BodyMarkdown, b.BodyMarkdown) &&
-		(a.ScheduledAt == nil) == (b.ScheduledAt == nil) && (a.ScheduledAt == nil || a.ScheduledAt.Equal(*b.ScheduledAt))
+		(a.ScheduledAt == nil) == (b.ScheduledAt == nil) && (a.ScheduledAt == nil || a.ScheduledAt.Sub(*b.ScheduledAt).Abs() < time.Millisecond)
 }
 
 func samePtr[T comparable](a, b *T) bool {
@@ -582,8 +582,11 @@ func (s *SQLStore) DeleteTemplate(ctx context.Context, id int64) error {
 
 // startSending saves the newsletter as edited, moves it to sending and creates
 // its deliveries, in one transaction. It reports false and changes nothing when
-// the newsletter is no longer as in current.
+// the newsletter is no longer as in current, or has started already.
 func (s *SQLStore) startSending(ctx context.Context, current, edited *models.Newsletter, deliveries []*models.NewsletterDelivery) (bool, error) {
+	if current.Status != models.NewsletterDraft && current.Status != models.NewsletterScheduled {
+		return false, nil
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
