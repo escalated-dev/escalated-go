@@ -39,6 +39,8 @@ func ExecContext(ctx context.Context, db *sql.DB, query string, args ...any) (sq
 type Statement struct {
 	Query string
 	Args  []any
+	// Required fails the transaction with sql.ErrNoRows when no row is affected.
+	Required bool
 }
 
 // ExecTx is ExecContext for several statements in one transaction. All are
@@ -50,7 +52,7 @@ func ExecTx(ctx context.Context, db *sql.DB, statements ...Statement) error {
 		if err != nil {
 			return err
 		}
-		scoped[i] = Statement{query, args}
+		scoped[i] = Statement{query, args, s.Required}
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -58,8 +60,17 @@ func ExecTx(ctx context.Context, db *sql.DB, statements ...Statement) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, s := range scoped {
-		if _, err := tx.ExecContext(ctx, s.Query, s.Args...); err != nil {
+		res, err := tx.ExecContext(ctx, s.Query, s.Args...)
+		if err != nil {
 			return err
+		}
+		if !s.Required {
+			continue
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return sql.ErrNoRows
 		}
 	}
 	return tx.Commit()
