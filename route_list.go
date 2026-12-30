@@ -303,6 +303,7 @@ var builtInRoutes = map[string]NamedRoute{
 	"escalated.sso.login":                 {"sso/login", routeGet},
 	"escalated.sso.saml.metadata":         {"sso/saml/metadata", routeGet},
 	"escalated.sso.saml.acs":              {"sso/saml/acs", routePost},
+	"escalated.sso.complete":              {"sso/complete", routeGet},
 	"escalated.sso.oauth.callback":        {"sso/oauth/callback", routeGet},
 	"escalated.sso.jwt.callback":          {"sso/jwt/callback", routeGetPost},
 	// Two-factor: 404 while two-factor is off.

@@ -185,16 +185,27 @@ func (h *TicketLinkHandler) Create(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
-// Delete handles DELETE /tickets/{id}/links/{linkId}.
+// Delete handles DELETE /tickets/{id}/links/{linkId}. The link must be one of
+// that ticket's, in either direction.
 func (h *TicketLinkHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	id, err := idFromPath(r)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
 	linkID, err := idFromPathName(r, "linkId")
 	if err != nil {
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
-	if _, err := ticketaccess.ExecContext(r.Context(), h.DB, sqldialect.Rebind(h.DB, `DELETE FROM escalated_ticket_links WHERE id = ?`), linkID); err != nil {
+	res, err := ticketaccess.ExecContext(r.Context(), h.DB, sqldialect.Rebind(h.DB, `DELETE FROM escalated_ticket_links WHERE id = ? AND (parent_ticket_id = ? OR child_ticket_id = ?)`), linkID, id, id)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

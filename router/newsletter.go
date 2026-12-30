@@ -32,6 +32,7 @@ func newNewsletterStack(esc *escalated.Escalated) (*handlers.NewsletterHandler, 
 	segments := newsletter.NewContactSegmentResolver(store)
 	planner := newsletter.NewNewsletterPlanner(store, segments, bounces)
 	renderer := newsletter.NewRenderer(newsletter.Config{
+		LinkKey:             store.LinkKey,
 		BaseURL:             cfg.Newsletters.BaseURL,
 		DefaultTheme:        cfg.Newsletters.DefaultTheme,
 		TrackingEnabled:     cfg.Newsletters.TrackingEnabled,

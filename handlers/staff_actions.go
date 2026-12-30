@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -236,10 +237,25 @@ func (h *APIHandler) allowMacro(w http.ResponseWriter, r *http.Request, m models
 		staffError(w, 500)
 		return false
 	}
-	var actions []models.MacroAction
-	if json.Unmarshal(m.Actions, &actions) != nil {
+	missing, valid := macroRefused(r.Context(), h.tickets, granted, m)
+	if !valid {
 		staffInvalid(w, "macro_id")
 		return false
+	}
+	if missing != "" {
+		staffError(w, 403)
+		return false
+	}
+	return true
+}
+
+// macroRefused checks every action of a macro against the user's permissions,
+// as each has on its own route. missing is the first one they lack; valid is
+// false when the macro cannot be read.
+func macroRefused(ctx context.Context, tickets *services.TicketService, granted []string, m models.Macro) (missing string, valid bool) {
+	var actions []models.MacroAction
+	if len(m.Actions) > 0 && json.Unmarshal(m.Actions, &actions) != nil {
+		return "", false
 	}
 	for _, a := range actions {
 		permission := "ticket.edit"
@@ -251,21 +267,22 @@ func (h *APIHandler) allowMacro(w http.ResponseWriter, r *http.Request, m models
 		case "reply", "add_reply", "insert_canned_reply":
 			permission = "reply.create"
 		case "status", "set_status", "change_status":
-			status, _, valid, err := h.tickets.ResolveStatus(r.Context(), a.Value)
-			if err != nil || !valid {
-				staffInvalid(w, "macro_id")
-				return false
+			if tickets == nil {
+				return "", false
+			}
+			status, _, ok, err := tickets.ResolveStatus(ctx, a.Value)
+			if err != nil || !ok {
+				return "", false
 			}
 			if access.ClosingStatuses[status] {
 				permission = "ticket.close"
 			}
 		}
 		if !slices.Contains(granted, permission) {
-			staffError(w, 403)
-			return false
+			return permission, true
 		}
 	}
-	return true
+	return "", true
 }
 
 func (h *APIHandler) StaffDelete(w http.ResponseWriter, r *http.Request) {

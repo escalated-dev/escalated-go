@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -34,6 +35,10 @@ type MacroHandler struct {
 	// Pages serves Escalated/Admin/Macros/Index from GET /admin/macros and
 	// answers the page's writes the Inertia way. Set by the router.
 	Pages PageSupport
+
+	// Permissions is a user's permissions while roles & permissions is on:
+	// AgentApply needs the permission of every action. Nil while it is off.
+	Permissions func(ctx context.Context, id models.UserID) ([]string, error)
 }
 
 // NewMacroHandler constructs the handler.
@@ -226,7 +231,7 @@ func (h *MacroHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 // AgentList handles GET /agent/macros — list visible to the current agent.
 func (h *MacroHandler) AgentList(w http.ResponseWriter, r *http.Request) {
-	agentID := currentAgentID(r)
+	agentID := h.Pages.currentUser(r)
 	macros, err := h.Service.ListForAgent(agentID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -248,13 +253,31 @@ func (h *MacroHandler) AgentApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	agentID := h.Pages.currentUser(r)
 	macro, err := h.Service.FindByID(macroID)
-	if err != nil || macro == nil {
+	// As in the list: shared, or the agent's own.
+	if err != nil || macro == nil || !macro.IsShared && (macro.CreatedBy == nil || *macro.CreatedBy != agentID) {
 		http.Error(w, "macro not found", http.StatusNotFound)
 		return
 	}
+	if h.Permissions != nil {
+		granted, err := h.Permissions(r.Context(), agentID)
+		if err != nil {
+			http.Error(w, "could not check your permissions", http.StatusInternalServerError)
+			return
+		}
+		missing, valid := macroRefused(r.Context(), h.Service.Tickets, granted, *macro)
+		if !valid {
+			http.Error(w, "The selected macro is invalid.", http.StatusUnprocessableEntity)
+			return
+		}
+		if missing != "" {
+			http.Error(w, "You do not have the required permission: "+missing, http.StatusForbidden)
+			return
+		}
+	}
 
-	if err := h.Service.ApplyContext(r.Context(), macro, ticketID, currentAgentID(r)); err != nil {
+	if err := h.Service.ApplyContext(r.Context(), macro, ticketID, agentID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

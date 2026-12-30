@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
@@ -18,6 +20,9 @@ type SQLStore struct {
 	db      *sql.DB
 	prefix  string
 	dialect string
+
+	linkKeyMu sync.Mutex
+	linkKey   []byte
 }
 
 func NewSQLStore(db *sql.DB, prefix, dialect string) *SQLStore {
@@ -198,6 +203,36 @@ func (s *SQLStore) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// LinkKey is the install's key for click-tracking links, made on first use and
+// kept in the settings. Nil, so links stay unsigned, when it cannot be read or
+// saved.
+func (s *SQLStore) LinkKey() []byte {
+	s.linkKeyMu.Lock()
+	defer s.linkKeyMu.Unlock()
+	if len(s.linkKey) > 0 {
+		return s.linkKey
+	}
+	const setting = "newsletter.link_key"
+	ctx := context.Background()
+	key, err := s.GetSetting(ctx, setting)
+	if err == nil && key == "" {
+		var fresh [32]byte
+		if _, err = rand.Read(fresh[:]); err == nil {
+			// Another process may make one at the same time: the first stays.
+			q := fmt.Sprintf(`INSERT INTO %s (key, value, created_at, updated_at) VALUES (%s,%s,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT (key) DO NOTHING`, s.t("settings"), s.p(1), s.p(2))
+			if _, err = s.db.ExecContext(ctx, sqldialect.Rebind(s.db, q), setting, hex.EncodeToString(fresh[:])); err == nil {
+				key, err = s.GetSetting(ctx, setting)
+			}
+		}
+	}
+	if err != nil {
+		log.Printf("escalated: newsletter link key: %v", err)
+		return nil
+	}
+	s.linkKey = []byte(key)
+	return s.linkKey
+}
+
 func (s *SQLStore) ListNewsletters(ctx context.Context, statuses []string, limit int) ([]*models.Newsletter, error) {
 	args := make([]any, len(statuses))
 	for i, st := range statuses {
@@ -249,6 +284,20 @@ func (s *SQLStore) UpdateNewsletter(ctx context.Context, n *models.Newsletter) e
 		s.t("newsletters"), s.p(1), s.p(2), s.p(3), s.p(4), s.p(5), s.p(6), s.p(7), s.p(8), s.p(9), s.p(10), s.p(11))
 	_, err := s.db.ExecContext(ctx, sqldialect.Rebind(s.db, q), n.Subject, n.FromEmail, n.FromName, n.ReplyTo, n.TargetListID, n.TemplateID, n.Theme, n.BodyMarkdown, n.Status, n.ScheduledAt, n.ID)
 	return err
+}
+
+// UpdateNewsletterFrom is UpdateNewsletter for a newsletter that still has
+// the status from. It reports whether it had.
+func (s *SQLStore) UpdateNewsletterFrom(ctx context.Context, n *models.Newsletter, from models.NewsletterStatus) (bool, error) {
+	q := fmt.Sprintf(`UPDATE %s SET subject=%s, from_email=%s, from_name=%s, reply_to=%s, target_list_id=%s, template_id=%s,
+		theme=%s, body_markdown=%s, status=%s, scheduled_at=%s, updated_at=CURRENT_TIMESTAMP WHERE id=%s AND status=%s`,
+		s.t("newsletters"), s.p(1), s.p(2), s.p(3), s.p(4), s.p(5), s.p(6), s.p(7), s.p(8), s.p(9), s.p(10), s.p(11), s.p(12))
+	res, err := s.db.ExecContext(ctx, sqldialect.Rebind(s.db, q), n.Subject, n.FromEmail, n.FromName, n.ReplyTo, n.TargetListID, n.TemplateID, n.Theme, n.BodyMarkdown, n.Status, n.ScheduledAt, n.ID, from)
+	if err != nil {
+		return false, err
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
 }
 
 func (s *SQLStore) DeleteNewsletter(ctx context.Context, id int64) error {

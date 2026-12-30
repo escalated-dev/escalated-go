@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -194,5 +195,96 @@ func TestRetentionPreview(t *testing.T) {
 	f.exec(`UPDATE escalated_attachments SET created_at = ?`, old)
 	if p := f.rs.Preview(f.ctx, time.Now()); p.Tickets != 1 || p.Attachments != 1 || p.AuditLogs != 0 {
 		t.Fatalf("preview %+v", p)
+	}
+}
+
+// fakeFiles is an attachment storage with these files.
+type fakeFiles struct {
+	files map[string]bool
+	fail  map[string]error
+}
+
+func (s *fakeFiles) Delete(_ context.Context, path string) error {
+	if err := s.fail[path]; err != nil {
+		return err
+	}
+	delete(s.files, path)
+	return nil
+}
+
+func (f *retentionFixture) attachment(ticket int64, path string, at time.Time) int64 {
+	f.t.Helper()
+	return f.insert(`INSERT INTO escalated_attachments (ticket_id, original_filename, mime_type, storage_path, created_at) VALUES (?, 'f', 'text/plain', ?, ?)`, ticket, path, at)
+}
+
+func TestPurgeExpiredDeletesTheFilesOfTickets(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_closed_tickets", "1_year")
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	stuck := f.ticket("RET-STUCK", models.StatusClosed, &old)
+	expired := f.ticket("RET-OLD", models.StatusClosed, &old)
+	foreign := f.ticket("RET-FOREIGN", models.StatusClosed, &old)
+	kept := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(stuck, "/stuck", now)
+	f.attachment(expired, "/own", now)
+	f.attachment(expired, "/shared", now)
+	f.attachment(foreign, "/foreign", now)
+	f.attachment(kept, "/shared", now)
+	files := &fakeFiles{
+		files: map[string]bool{"/stuck": true, "/own": true, "/shared": true, "/foreign": true},
+		fail:  map[string]error{"/stuck": errors.New("offline"), "/foreign": errors.ErrUnsupported},
+	}
+	f.rs.WithFiles(files)
+
+	if _, err := f.rs.PurgeExpired(f.ctx, now, true); err != nil || len(files.files) != 4 {
+		t.Fatalf("dry run: %v, files %v", err, files.files)
+	}
+	rep, err := f.rs.PurgeExpired(f.ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.ClosedTicketsDeleted != 2 || f.count("tickets", "id IN (?, ?)", expired, foreign) != 0 {
+		t.Errorf("report %+v", rep)
+	}
+	if files.files["/own"] || !files.files["/shared"] {
+		t.Errorf("files left: %v", files.files)
+	}
+	// A ticket whose file cannot be deleted now stays whole for the next run.
+	if f.count("tickets", "id = ?", stuck) != 1 || f.count("replies", "ticket_id = ?", stuck) != 1 || f.count("attachments", "ticket_id = ?", stuck) != 1 {
+		t.Error("the ticket whose file could not be deleted was purged")
+	}
+	delete(files.fail, "/stuck")
+	if _, err := f.rs.PurgeExpired(f.ctx, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if files.files["/stuck"] || f.count("tickets", "id = ?", stuck) != 0 {
+		t.Error("the next run did not purge it")
+	}
+}
+
+func TestPurgeExpiredDeletesTheFilesOfAttachments(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_attachments", "90_days")
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	for _, path := range []string{"/stuck", "/own", "/twice", "/twice", "/shared"} {
+		f.attachment(ticket, path, old)
+	}
+	f.attachment(ticket, "/shared", now)
+	files := &fakeFiles{
+		files: map[string]bool{"/stuck": true, "/own": true, "/twice": true, "/shared": true},
+		fail:  map[string]error{"/stuck": errors.New("offline")},
+	}
+	rep, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.AttachmentsDeleted != 4 || f.count("attachments", "1 = 1") != 2 {
+		t.Errorf("report %+v, %d rows left", rep, f.count("attachments", "1 = 1"))
+	}
+	if len(files.files) != 2 || !files.files["/stuck"] || !files.files["/shared"] {
+		t.Errorf("files left: %v", files.files)
 	}
 }

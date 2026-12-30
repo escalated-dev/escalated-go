@@ -3,8 +3,10 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"log"
+	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
@@ -73,13 +75,24 @@ type RetentionPreview struct {
 //
 // Tickets have no soft delete in this package, so a closed ticket past its
 // period is deleted outright, with the rows that point at it; there is no
-// 30-day grace period and no --force. Attachment rows are deleted; their
-// files are the host's (StoragePath is whatever the host stored) and are left
-// alone.
+// 30-day grace period and no --force. Attachment rows are deleted with their
+// files, through the AttachmentDeleter (WithFiles). Without one the files are
+// the host's to delete and are left alone.
 type RetentionService struct {
 	db     *sql.DB
 	store  store.Store
 	prefix string
+	files  AttachmentDeleter
+}
+
+// AttachmentDeleter is the optional half of an attachment storage
+// (email.AttachmentStorage, ImportAttachmentStorage) that data retention
+// needs. Delete removes the file at a path Put returned. A file that is gone
+// already is not an error; a path that is not this storage's is one wrapping
+// errors.ErrUnsupported. It runs inside a database transaction, so it should
+// not use the same database.
+type AttachmentDeleter interface {
+	Delete(ctx context.Context, path string) error
 }
 
 // NewRetentionService creates a RetentionService over tables prefixed
@@ -93,6 +106,13 @@ func (rs *RetentionService) WithPrefix(prefix string) *RetentionService {
 	if prefix != "" {
 		rs.prefix = prefix
 	}
+	return rs
+}
+
+// WithFiles sets where the files of purged attachments are deleted and
+// returns rs. Nil leaves the files.
+func (rs *RetentionService) WithFiles(files AttachmentDeleter) *RetentionService {
+	rs.files = files
 	return rs
 }
 
@@ -115,9 +135,7 @@ func (rs *RetentionService) PurgeExpired(ctx context.Context, now time.Time, dry
 	report.ClosedTicketsDeleted = n
 	report.ClosedTicketCandidates = n
 
-	n, err = rs.purgeWith(ctx, "retention_attachments",
-		"SELECT COUNT(1) FROM "+rs.t("attachments")+" WHERE created_at < ?",
-		"DELETE FROM "+rs.t("attachments")+" WHERE created_at < ?", now, dryRun)
+	n, err = rs.purgeAttachments(ctx, now, dryRun)
 	if err != nil {
 		return nil, err
 	}
@@ -202,19 +220,152 @@ func (rs *RetentionService) purgeClosedTickets(ctx context.Context, now time.Tim
 	}
 
 	deleted := 0
+	var last any = 0
 	for {
-		ids, err := rs.ticketIDs(ctx, "SELECT id FROM "+rs.t("tickets")+where+" ORDER BY id LIMIT "+strconv.Itoa(purgeBatch), models.StatusClosed, cutoff)
+		// Past the last id, as a ticket whose files cannot be deleted stays.
+		ids, err := rs.ticketIDs(ctx, "SELECT id FROM "+rs.t("tickets")+where+" AND id > ? ORDER BY id LIMIT "+strconv.Itoa(purgeBatch), models.StatusClosed, cutoff, last)
 		if err != nil {
 			return deleted, err
 		}
 		if len(ids) == 0 {
 			return deleted, nil
 		}
+		last = ids[len(ids)-1]
+		if rs.files != nil {
+			with, err := rs.ticketIDs(ctx, "SELECT DISTINCT ticket_id FROM "+rs.t("attachments")+" WHERE ticket_id IN ("+placeholders(len(ids))+")", ids...)
+			if err != nil {
+				return deleted, err
+			}
+			for _, id := range with {
+				ok, err := rs.deleteTicketWithFiles(ctx, id, cutoff)
+				if err != nil {
+					return deleted, err
+				}
+				if ok {
+					deleted++
+				}
+			}
+			ids = slices.DeleteFunc(ids, func(id any) bool { return slices.Contains(with, id) })
+			if len(ids) == 0 {
+				continue
+			}
+		}
 		if err := rs.deleteTickets(ctx, ids); err != nil {
 			return deleted, err
 		}
 		deleted += len(ids)
 	}
+}
+
+// purgeAttachments deletes attachments past the retention_attachments cutoff,
+// with their files when there is an AttachmentDeleter.
+func (rs *RetentionService) purgeAttachments(ctx context.Context, now time.Time, dryRun bool) (int, error) {
+	if rs.files == nil || dryRun {
+		return rs.purgeWith(ctx, "retention_attachments",
+			"SELECT COUNT(1) FROM "+rs.t("attachments")+" WHERE created_at < ?",
+			"DELETE FROM "+rs.t("attachments")+" WHERE created_at < ?", now, dryRun)
+	}
+	cutoff, enabled, err := rs.cutoff(ctx, "retention_attachments", now)
+	if err != nil || !enabled {
+		return 0, err
+	}
+	deleted := 0
+	var last any = 0
+	for {
+		ids, err := rs.ticketIDs(ctx, "SELECT id FROM "+rs.t("attachments")+" WHERE created_at < ? AND id > ? ORDER BY id LIMIT "+strconv.Itoa(purgeBatch), cutoff, last)
+		if err != nil || len(ids) == 0 {
+			return deleted, err
+		}
+		last = ids[len(ids)-1]
+		for _, id := range ids {
+			ok, err := rs.withFiles(ctx, "attachment", id, "id = ?", func(tx *sql.Tx) (bool, error) {
+				_, err := tx.ExecContext(ctx, rs.q("DELETE FROM "+rs.t("attachments")+" WHERE id = ?"), id)
+				return err == nil, err
+			})
+			if err != nil {
+				return deleted, err
+			}
+			if ok {
+				deleted++
+			}
+		}
+	}
+}
+
+// deleteTicketWithFiles is deleteTickets for one ticket with attachments. It
+// reports false when the ticket stays: it was reopened meanwhile, or a file
+// could not be deleted.
+func (rs *RetentionService) deleteTicketWithFiles(ctx context.Context, id any, cutoff time.Time) (bool, error) {
+	return rs.withFiles(ctx, "ticket", id, "ticket_id = ?", func(tx *sql.Tx) (bool, error) {
+		// Changes nothing, but locks the row if it is still to be purged.
+		res, err := tx.ExecContext(ctx, rs.q("UPDATE "+rs.t("tickets")+" SET status = status WHERE id = ? AND status = ? AND closed_at < ?"), id, models.StatusClosed, cutoff)
+		if err != nil {
+			return false, err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return false, err
+		}
+		return true, rs.deleteTicketRows(ctx, tx, []any{id})
+	})
+}
+
+// withFiles runs remove, which deletes the rows of the attachments matching
+// where, and then deletes their files, except those another attachment still
+// uses. The files go last because they do not come back with a rollback. When
+// one cannot be deleted the rows stay for the next run; deleting a file that
+// is gone works.
+func (rs *RetentionService) withFiles(ctx context.Context, what string, id any, where string, remove func(*sql.Tx) (bool, error)) (bool, error) {
+	tx, err := rs.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	paths, err := rs.paths(ctx, tx, where, id)
+	if err != nil {
+		return false, err
+	}
+	if ok, err := remove(tx); err != nil || !ok {
+		return false, err
+	}
+	if len(paths) > 0 {
+		used, err := rs.paths(ctx, tx, "storage_path IN ("+placeholders(len(paths))+")", paths...)
+		if err != nil {
+			return false, err
+		}
+		for _, path := range paths {
+			if slices.Contains(used, path) {
+				continue
+			}
+			err := rs.files.Delete(ctx, path.(string))
+			switch {
+			case errors.Is(err, errors.ErrUnsupported):
+				log.Printf("escalated: data retention: a file of %s %v is not in the attachment storage and was left: %v", what, id, err)
+			case err != nil:
+				log.Printf("escalated: data retention: %s %v stays, a file could not be deleted: %v", what, id, err)
+				return false, nil
+			}
+		}
+	}
+	return true, tx.Commit()
+}
+
+// paths are the distinct storage paths of the attachments matching where.
+func (rs *RetentionService) paths(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]any, error) {
+	rows, err := tx.QueryContext(ctx, rs.q("SELECT DISTINCT storage_path FROM "+rs.t("attachments")+" WHERE storage_path <> '' AND "+where), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []any
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		out = append(out, path)
+	}
+	return out, rows.Err()
 }
 
 func (rs *RetentionService) ticketIDs(ctx context.Context, query string, args ...any) ([]any, error) {
@@ -235,9 +386,23 @@ func (rs *RetentionService) ticketIDs(ctx context.Context, query string, args ..
 }
 
 // deleteTickets deletes the tickets and every row pointing at them in one
-// transaction. Tickets merged into one of them are kept and unlinked.
+// transaction.
 func (rs *RetentionService) deleteTickets(ctx context.Context, ids []any) error {
-	in := "(" + strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",") + ")"
+	tx, err := rs.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := rs.deleteTicketRows(ctx, tx, ids); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteTicketRows deletes the tickets and every row pointing at them.
+// Tickets merged into one of them are kept and unlinked.
+func (rs *RetentionService) deleteTicketRows(ctx context.Context, tx *sql.Tx, ids []any) error {
+	in := "(" + placeholders(len(ids)) + ")"
 	twice := append(append([]any{}, ids...), ids...)
 	statements := []struct {
 		query string
@@ -262,17 +427,12 @@ func (rs *RetentionService) deleteTickets(ctx context.Context, ids []any) error 
 		{"DELETE FROM " + rs.t("tickets") + " WHERE id IN " + in, ids},
 	}
 
-	tx, err := rs.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
 	for _, s := range statements {
 		if _, err := tx.ExecContext(ctx, rs.q(s.query), s.args...); err != nil {
-			_ = tx.Rollback()
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // purgeGuestVerifications deletes guest verification codes that have expired.

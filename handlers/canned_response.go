@@ -190,7 +190,7 @@ func (h *CannedResponseHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 // AgentList handles GET /agent/canned-responses — responses the agent can see.
 func (h *CannedResponseHandler) AgentList(w http.ResponseWriter, r *http.Request) {
-	agentID := currentAgentID(r)
+	agentID := h.Pages.currentUser(r)
 	responses, err := h.Service.ListForAgent(agentID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

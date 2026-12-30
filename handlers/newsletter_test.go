@@ -3,6 +3,8 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -105,5 +107,165 @@ func TestNewsletterHandler_SendgridWebhookRecordsHardBounce(t *testing.T) {
 	d, _ := store.GetDeliveryByToken(ctx, "abc123")
 	if d.Status != models.DeliveryBounced {
 		t.Fatalf("want bounced got %s", d.Status)
+	}
+}
+
+func TestNewsletterHandler_UpdateOnlyBeforeSendingStarts(t *testing.T) {
+	canSend := false
+	h, db, store := newsletterHandlerTest(t, func(_ *http.Request, perm string) bool { return canSend || perm != "newsletters.send" })
+	defer db.Close()
+	ctx := context.Background()
+	list := &models.NewsletterList{Name: "List", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	n := &models.Newsletter{Subject: "Original", FromEmail: "from@example.test", TargetListID: list.ID, Status: models.NewsletterDraft}
+	if err := store.CreateNewsletter(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	update := func(subject, status string) int {
+		body := fmt.Sprintf(`{"subject":%q,"from_email":"from@example.test","target_list_id":%d,"status":%q}`, subject, list.ID, status)
+		req := httptest.NewRequest(http.MethodPut, "/admin/newsletters/1", strings.NewReader(body))
+		req.SetPathValue("newsletter", fmt.Sprint(n.ID))
+		rec := httptest.NewRecorder()
+		h.CampaignUpdate(rec, req)
+		return rec.Code
+	}
+	subject := func() string {
+		got, err := store.GetNewsletter(ctx, n.ID)
+		if err != nil || got == nil {
+			t.Fatalf("newsletter: %v", err)
+		}
+		return got.Subject
+	}
+
+	if code := update("Draft edit", ""); code != http.StatusSeeOther || subject() != "Draft edit" {
+		t.Fatalf("draft: %d %q", code, subject())
+	}
+	for _, status := range []models.NewsletterStatus{models.NewsletterSending, models.NewsletterPaused, models.NewsletterSent, models.NewsletterFailed} {
+		canSend = true
+		if err := store.SetNewsletterStatus(ctx, n.ID, status, nil); err != nil {
+			t.Fatal(err)
+		}
+		if code := update("Changed", "sending"); code != http.StatusUnprocessableEntity || subject() != "Draft edit" {
+			t.Errorf("%s: %d %q, want 422 and no change", status, code, subject())
+		}
+	}
+
+	// A scheduled newsletter needs the send permission, also to turn it back
+	// into a draft.
+	canSend = false
+	if err := store.SetNewsletterStatus(ctx, n.ID, models.NewsletterScheduled, nil); err != nil {
+		t.Fatal(err)
+	}
+	if code := update("Changed", ""); code != http.StatusForbidden || subject() != "Draft edit" {
+		t.Errorf("scheduled without send: %d %q", code, subject())
+	}
+	canSend = true
+	if code := update("Scheduled edit", "scheduled"); code != http.StatusSeeOther || subject() != "Scheduled edit" {
+		t.Errorf("scheduled with send: %d %q", code, subject())
+	}
+
+	// The status is checked again as the change is saved.
+	if ok, err := store.UpdateNewsletterFrom(ctx, n, models.NewsletterDraft); ok || err != nil {
+		t.Errorf("updated from a status it no longer has: %v %v", ok, err)
+	}
+}
+
+// Mailed links are signed for their delivery. Mail sent before that still
+// works for the links its newsletter contains, and nothing else redirects.
+func TestNewsletterHandler_ClickFollowsOnlyMailedLinks(t *testing.T) {
+	h, db, store := newsletterHandlerTest(t, nil)
+	defer db.Close()
+	ctx := context.Background()
+	render := newsletter.NewRenderer(newsletter.Config{
+		BaseURL: "https://app.test", ThemesDir: h.cfg.ThemesDir, DefaultTheme: "default", TrackingEnabled: true,
+		MarkdownToHTML: func(md string) string { return md }, LinkKey: store.LinkKey,
+	})
+	h.newsRender = render
+
+	list := &models.NewsletterList{Name: "List", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	contact := &models.Contact{Email: "a@example.test"}
+	if err := store.CreateContact(ctx, contact); err != nil {
+		t.Fatal(err)
+	}
+	const target = "https://shop.example/offer"
+	body := `<a href="` + target + `">Offer</a>`
+	n := &models.Newsletter{Subject: "S", FromEmail: "from@example.test", TargetListID: list.ID, BodyMarkdown: &body, Status: models.NewsletterSent}
+	if err := store.CreateNewsletter(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InsertDelivery(ctx, &models.NewsletterDelivery{NewsletterID: n.ID, ContactID: contact.ID, EmailAtSend: contact.Email, Status: models.DeliverySent, TrackingToken: "tok"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := store.GetDeliveryByToken(ctx, "tok")
+	if err != nil || d == nil {
+		t.Fatalf("delivery: %v", err)
+	}
+	click := func(token, query string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/escalated/n/c/"+token+"?"+query, nil)
+		req.SetPathValue("token", token)
+		rec := httptest.NewRecorder()
+		h.Click(rec, req)
+		return rec
+	}
+	unsigned := func(to string) string { return "u=" + base64.RawURLEncoding.EncodeToString([]byte(to)) }
+	follows := func(what, token, query string) {
+		t.Helper()
+		if rec := click(token, query); rec.Code != http.StatusFound || rec.Header().Get("Location") != target {
+			t.Errorf("%s: %d to %q", what, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	refuses := func(what, token, query string) {
+		t.Helper()
+		if rec := click(token, query); rec.Code != http.StatusBadRequest || rec.Header().Get("Location") != "" {
+			t.Errorf("%s: %d to %q", what, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+
+	mail, err := render.Render(d, n, contact, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, link, ok := strings.Cut(mail, "/escalated/n/c/tok?")
+	if !ok {
+		t.Fatalf("no tracked link in %s", mail)
+	}
+	link = strings.ReplaceAll(link[:strings.Index(link, `"`)], "&amp;", "&")
+	if !strings.Contains(link, "&s=") {
+		t.Fatalf("the link is not signed: %s", link)
+	}
+	signature := link[strings.Index(link, "&s="):]
+
+	follows("signed link", "tok", link)
+	follows("link mailed before links were signed", "tok", unsigned(target))
+	refuses("another address", "tok", unsigned("https://elsewhere.example/"))
+	refuses("another address with that signature", "tok", unsigned("https://elsewhere.example/")+signature)
+	refuses("unknown token", "other", unsigned(target))
+	refuses("signature of another delivery", "other", link)
+
+	// The signature holds when the newsletter no longer shows the link.
+	if _, err := db.Exec(`UPDATE escalated_newsletters SET body_markdown = 'Gone'`); err != nil {
+		t.Fatal(err)
+	}
+	follows("signed link of a newsletter without it", "tok", link)
+	refuses("unsigned link of a newsletter without it", "tok", unsigned(target))
+
+	// Previews, test mails and the browser page link directly.
+	preview, err := render.Render(&models.NewsletterDelivery{TrackingToken: "preview"}, n, contact, nil)
+	if err != nil || strings.Contains(preview, "/n/c/") || !strings.Contains(preview, `href="`+target+`"`) {
+		t.Errorf("preview: %v %s", err, preview)
+	}
+	page, err := render.RenderForBrowser(d, n, contact, nil)
+	if err != nil || strings.Contains(page, "/n/c/") {
+		t.Errorf("browser page: %v %s", err, page)
+	}
+	// One key for the install, whichever store reads it.
+	other := newsletter.NewSQLStore(db, testdb.Prefix, testdb.Dialect(t))
+	if len(store.LinkKey()) != 64 || string(other.LinkKey()) != string(store.LinkKey()) {
+		t.Error("the link key changes")
 	}
 }

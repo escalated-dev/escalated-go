@@ -333,6 +333,22 @@ func (h *AgentHandler) ApplyMacro(w http.ResponseWriter, r *http.Request) {
 		h.invalid(w, r, t, map[string]string{"macro_id": "The selected macro is invalid."})
 		return
 	}
+	if h.Permissions != nil {
+		granted, err := h.Permissions(r.Context(), uid)
+		if err != nil {
+			h.failed(w, "check your permissions")
+			return
+		}
+		missing, valid := macroRefused(r.Context(), h.tickets, granted, *macro)
+		if !valid {
+			h.invalid(w, r, t, map[string]string{"macro_id": "The selected macro is invalid."})
+			return
+		}
+		if missing != "" {
+			http.Error(w, "You do not have the required permission: "+missing, http.StatusForbidden)
+			return
+		}
+	}
 	if err := h.Macros.ApplyContext(r.Context(), macro, t.ID, uid); err != nil {
 		h.failed(w, "apply the macro")
 		return

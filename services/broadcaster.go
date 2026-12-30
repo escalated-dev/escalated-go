@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,18 +71,20 @@ type Broadcaster struct {
 	config      BroadcastConfig
 	subscribers map[string]*Subscriber
 	authFunc    func(subscriberID, channel string) bool
+	warnOnce    sync.Once
 }
 
-// NewBroadcaster creates a new Broadcaster.
+// NewBroadcaster creates a new Broadcaster. authFunc says whether a
+// subscriber ("user-<id>" for handlers.BroadcastHandler) may listen to a
+// channel. Without one, and without restricted ticket access to decide, the
+// ticket, chat and agent channels are refused and a user's channel goes to
+// that user only; other channels, whose names are the host's own, are open.
 func NewBroadcaster(cfg BroadcastConfig, authFunc func(subscriberID, channel string) bool) *Broadcaster {
 	if cfg.BufferSize <= 0 {
 		cfg.BufferSize = 64
 	}
 	if cfg.MaxSubscribers <= 0 {
 		cfg.MaxSubscribers = 1000
-	}
-	if authFunc == nil {
-		authFunc = func(_, _ string) bool { return true }
 	}
 	return &Broadcaster{
 		config:      cfg,
@@ -118,13 +121,35 @@ func (b *Broadcaster) Subscribe(subscriberID string, channels []string) (*Subscr
 	}
 
 	for _, ch := range channels {
-		if b.authFunc(subscriberID, ch) && authorizeTicketChannel(b.config.TicketAccess, subscriberID, ch) {
+		if b.allows(b.config.TicketAccess, subscriberID, ch) && authorizeTicketChannel(b.config.TicketAccess, subscriberID, ch) {
 			sub.Channels[ch] = true
 		}
 	}
 
 	b.subscribers[subscriberID] = sub
 	return sub, nil
+}
+
+// allows is the host's authFunc, or the default described at NewBroadcaster.
+func (b *Broadcaster) allows(access *ticketaccess.Access, subscriberID, channel string) bool {
+	if b.authFunc != nil {
+		return b.authFunc(subscriberID, channel)
+	}
+	if access.Restricted() {
+		return true // authorizeTicketChannel decides
+	}
+	if strings.HasPrefix(channel, "user.") {
+		return "user-"+strings.TrimPrefix(channel, "user.") == subscriberID
+	}
+	for _, private := range []string{"ticket", "chat", "agent"} {
+		if strings.HasPrefix(channel, private) {
+			b.warnOnce.Do(func() {
+				log.Printf("escalated: subscription to %q refused: pass an authFunc to services.NewBroadcaster to allow ticket, chat and agent channels", channel)
+			})
+			return false
+		}
+	}
+	return true
 }
 
 // Unsubscribe removes a subscriber.
@@ -148,7 +173,7 @@ func (b *Broadcaster) AddChannel(subscriberID, channel string) error {
 		return fmt.Errorf("subscriber %q not found", subscriberID)
 	}
 
-	if !b.authFunc(subscriberID, channel) || !authorizeTicketChannel(b.config.TicketAccess, subscriberID, channel) {
+	if !b.allows(b.config.TicketAccess, subscriberID, channel) || !authorizeTicketChannel(b.config.TicketAccess, subscriberID, channel) {
 		return fmt.Errorf("not authorized for channel %q", channel)
 	}
 
@@ -196,7 +221,7 @@ func (b *Broadcaster) Publish(channel, eventType string, data any) (int, error) 
 	b.mu.RUnlock()
 	delivered := 0
 	for _, sub := range subscribers {
-		if access.Restricted() && (!b.authFunc(sub.ID, channel) || !canDeliverTicketEvent(access, sub.ID, evt)) {
+		if access.Restricted() && (!b.allows(access, sub.ID, channel) || !canDeliverTicketEvent(access, sub.ID, evt)) {
 			continue
 		}
 		select {
@@ -247,7 +272,7 @@ func (b *Broadcaster) CanDeliver(subscriberID string, event Event) bool {
 	b.mu.RLock()
 	access := b.config.TicketAccess
 	b.mu.RUnlock()
-	return !access.Restricted() || (b.authFunc(subscriberID, event.Channel) && canDeliverTicketEvent(access, subscriberID, event))
+	return !access.Restricted() || (b.allows(access, subscriberID, event.Channel) && canDeliverTicketEvent(access, subscriberID, event))
 }
 func authorizeTicketChannel(access *ticketaccess.Access, subscriberID, channel string) bool {
 	if !access.Restricted() {

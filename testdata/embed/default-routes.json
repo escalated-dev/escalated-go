@@ -5399,6 +5399,21 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/sso/complete",
+        "handler": "handlers.(*SSOHandler).Complete-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireFeature"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/sso/jwt/callback",
         "handler": "handlers.(*SSOHandler).JWTCallback-fm",
         "middleware": [
@@ -7602,6 +7617,11 @@
       },
       {
         "method": "GET",
+        "path": "/support/sso/complete",
+        "pattern": "GET /support/sso/complete"
+      },
+      {
+        "method": "GET",
         "path": "/support/sso/jwt/callback",
         "pattern": "GET /support/sso/jwt/callback"
       },
@@ -9396,6 +9416,13 @@
         "uri": "support/api/guest/verification",
         "methods": [
           "POST"
+        ]
+      },
+      "escalated.sso.complete": {
+        "uri": "support/sso/complete",
+        "methods": [
+          "GET",
+          "HEAD"
         ]
       },
       "escalated.sso.jwt.callback": {
@@ -15308,6 +15335,21 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/sso/complete",
+        "handler": "handlers.(*SSOHandler).Complete-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireFeature"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/sso/jwt/callback",
         "handler": "handlers.(*SSOHandler).JWTCallback-fm",
         "middleware": [
@@ -17722,6 +17764,11 @@
       },
       {
         "method": "GET",
+        "path": "/support/sso/complete",
+        "pattern": "GET /support/sso/complete"
+      },
+      {
+        "method": "GET",
         "path": "/support/sso/jwt/callback",
         "pattern": "GET /support/sso/jwt/callback"
       },
@@ -19536,6 +19583,13 @@
         "uri": "support/api/guest/verification",
         "methods": [
           "POST"
+        ]
+      },
+      "escalated.sso.complete": {
+        "uri": "support/sso/complete",
+        "methods": [
+          "GET",
+          "HEAD"
         ]
       },
       "escalated.sso.jwt.callback": {
@@ -25123,6 +25177,21 @@
       },
       {
         "method": "GET",
+        "pattern": "/support/sso/complete",
+        "handler": "handlers.(*SSOHandler).Complete-fm",
+        "middleware": [
+          "middleware.InertiaErrorPage",
+          "escalated-go.(*Escalated).APITokenMiddleware-fm",
+          "escalated-go.(*Escalated).AccessMiddleware-fm",
+          "escalated-go.(*Escalated).TicketAccessMiddleware-fm",
+          "plugins.(*Host).ShareMiddleware-fm",
+          "escalated-go.(*Escalated).RouteListMiddleware-fm",
+          "~Inertia",
+          "~RequireFeature"
+        ]
+      },
+      {
+        "method": "GET",
         "pattern": "/support/sso/jwt/callback",
         "handler": "handlers.(*SSOHandler).JWTCallback-fm",
         "middleware": [
@@ -27513,6 +27582,11 @@
       },
       {
         "method": "GET",
+        "path": "/support/sso/complete",
+        "pattern": "GET /support/sso/complete"
+      },
+      {
+        "method": "GET",
         "path": "/support/sso/jwt/callback",
         "pattern": "GET /support/sso/jwt/callback"
       },
@@ -29397,6 +29471,13 @@
         "uri": "support/api/guest/verification",
         "methods": [
           "POST"
+        ]
+      },
+      "escalated.sso.complete": {
+        "uri": "support/sso/complete",
+        "methods": [
+          "GET",
+          "HEAD"
         ]
       },
       "escalated.sso.jwt.callback": {
