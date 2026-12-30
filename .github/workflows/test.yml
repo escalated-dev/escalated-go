@@ -29,7 +29,7 @@ jobs:
         run: go mod verify
 
       - name: Scan the complete module graph
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 -scan=module
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -scan=module
 
   test:
     name: go test - sqlite

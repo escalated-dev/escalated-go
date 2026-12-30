@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Update `github.com/russellhaering/gosaml2` to 0.13.0 and `github.com/russellhaering/goxmldsig` to 1.6.2, which SAML sign-in uses. They stop crafted SAML responses from using excessive CPU and memory. gosaml2 0.13.0 also changes how encrypted assertions are handled; escalated-go refuses those before gosaml2 reads them, so no identity provider setting has to change. The allowed clock difference also covers the start time some identity providers put in the subject, which gosaml2 now checks.
+
 ## [0.2.19] - 2026-12-29
 
 ### Fixed

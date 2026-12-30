@@ -211,9 +211,8 @@ func (s *SSO) serviceProvider(cfg map[string]string, spOnly bool) (*saml2.SAMLSe
 		AssertionConsumerServiceURL: s.Endpoints.ACS,
 		AudienceURI:                 s.spEntityID(),
 		IDPCertificateStore:         store,
-		// Validity windows are checked with ClockSkew either way (below);
-		// the library's own NotOnOrAfter checks get the late side of it.
-		Clock: dsig.NewFakeClockAt(s.now().Add(-s.ClockSkew)),
+		Clock:                       dsig.NewFakeClockAt(s.now()),
+		ClockSkew:                   s.ClockSkew,
 	}, nil
 }
 
@@ -246,7 +245,6 @@ func (s *SSO) SAMLLoginURL(ctx context.Context) (string, error) {
 	if cfg["sso_login_url"] == "" {
 		return "", refuse("SAML refused: no IdP sign-in URL is configured")
 	}
-	sp.Clock = dsig.NewFakeClockAt(s.now())
 	doc, err := sp.BuildAuthRequestDocument()
 	if err != nil {
 		return "", err
