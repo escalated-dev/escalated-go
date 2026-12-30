@@ -123,8 +123,13 @@ func (e *Enforcer) required(r *http.Request, path string) ([]string, bool, error
 	}
 	switch {
 	case bulk:
+		seen := map[string]bool{}
 		for _, action := range in.values("action") {
 			action = strings.TrimSpace(action)
+			if seen[action] {
+				continue
+			}
+			seen[action] = true
 			required = append(required, BulkActions[action]...)
 			if action == "status" {
 				required = append(required, e.closing(r.Context(), in, "value")...)
@@ -182,8 +187,13 @@ func replyPermissions(in *input, route string) []string {
 
 // closing is ticket.close when any value of the field is a status that needs it.
 func (e *Enforcer) closing(ctx context.Context, in *input, key string) []string {
+	seen := map[string]bool{}
 	for _, value := range in.values(key) {
 		value = strings.TrimSpace(value)
+		if seen[value] {
+			continue
+		}
+		seen[value] = true
 		if e.Status != nil {
 			if status, ok := e.Status(ctx, value); ok && ClosingStatuses[status] {
 				return []string{"ticket.close"}
