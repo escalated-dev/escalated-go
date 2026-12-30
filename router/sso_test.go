@@ -317,7 +317,7 @@ func newTestIdP(t *testing.T) *testIdP {
 
 type samlOpts struct {
 	inResponseTo, issuer, audience, destination, recipient, email, role, assertionID string
-	notBefore, notOnOrAfter                                                          time.Time
+	notBefore, notOnOrAfter, subjectNotBefore                                        time.Time
 	signAssertion, signResponse                                                      bool
 	signer                                                                           *testIdP
 	tamper, encrypted, twoAssertions                                                 bool
@@ -368,6 +368,9 @@ func (i *testIdP) assertion(t *testing.T, o samlOpts) *etree.Element {
 		scd.CreateAttr("InResponseTo", o.inResponseTo)
 	}
 	scd.CreateAttr("Recipient", o.recipient)
+	if !o.subjectNotBefore.IsZero() {
+		scd.CreateAttr("NotBefore", ts(o.subjectNotBefore))
+	}
 	scd.CreateAttr("NotOnOrAfter", ts(o.notOnOrAfter))
 	cond := a.CreateElement("saml:Conditions")
 	cond.CreateAttr("NotBefore", ts(o.notBefore))
@@ -498,6 +501,14 @@ func TestSSOSAML(t *testing.T) {
 			ok := idp.defaults(id)
 			wantSignedIn(t, acs(idp.response(t, ok)), host, uiAgent, "valid response")
 
+			// Clocks may differ a little, either way.
+			early, late := idp.defaults(samlLogin(t, h)), idp.defaults(samlLogin(t, h))
+			early.notBefore = time.Now().Add(30 * time.Second)
+			early.subjectNotBefore = early.notBefore
+			wantSignedIn(t, acs(idp.response(t, early)), host, uiAgent, "IdP clock ahead")
+			late.notOnOrAfter = time.Now().Add(-30 * time.Second)
+			wantSignedIn(t, acs(idp.response(t, late)), host, uiAgent, "IdP clock behind")
+
 			refusals := map[string]func(o *samlOpts){
 				"unsigned assertion":     func(o *samlOpts) { o.signAssertion = false },
 				"signed Response only":   func(o *samlOpts) { o.signAssertion, o.signResponse = false, true },
@@ -511,6 +522,7 @@ func TestSSOSAML(t *testing.T) {
 					o.notBefore, o.notOnOrAfter = time.Now().Add(-time.Hour), time.Now().Add(-10*time.Minute)
 				},
 				"not yet valid":                func(o *samlOpts) { o.notBefore = time.Now().Add(10 * time.Minute) },
+				"subject not yet valid":        func(o *samlOpts) { o.subjectNotBefore = time.Now().Add(10 * time.Minute) },
 				"unknown InResponseTo":         func(o *samlOpts) { o.inResponseTo = "_not-issued-here" },
 				"missing InResponseTo":         func(o *samlOpts) { o.inResponseTo = "" },
 				"encrypted assertion":          func(o *samlOpts) { o.encrypted = true },
