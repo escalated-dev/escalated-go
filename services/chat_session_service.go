@@ -10,6 +10,7 @@ import (
 
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/store"
+	"github.com/escalated-dev/escalated-go/ticketaccess"
 )
 
 // ChatSessionService handles live chat session lifecycle operations.
@@ -241,7 +242,9 @@ func (cs *ChatSessionService) TransferSession(ctx context.Context, session *mode
 		}
 		to = append(to, name)
 	}
-	_ = cs.store.CreateReply(ctx, &models.Reply{
+	// Part of the transfer, also when who made it cannot open the ticket in its
+	// new department.
+	_ = cs.store.CreateReply(ticketaccess.WithoutVisibility(ctx), &models.Reply{
 		TicketID:   session.TicketID,
 		Body:       "Chat transferred to " + strings.Join(to, " in ") + ".",
 		IsInternal: true,

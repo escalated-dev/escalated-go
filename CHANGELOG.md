@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A newsletter starts sending only together with its deliveries. After a database error half way it could be marked as sent although nobody, or only some, got it; now it stays scheduled (or a draft, for "send now") and the next run tries again. One newsletter that cannot be started no longer holds up the mail of the others.
 - A newsletter paused after too many bounces is no longer mailed to the rest of its list, and two dispatcher runs at the same time no longer send the same mail twice. Each mail is claimed right before it is sent, so this also holds for a batch that takes longer than the claim timeout.
 - With a `Config.TablePrefix` other than `escalated_`, canned responses, macros, knowledge base articles and categories, agent capacity, outbound webhooks and the other pages that did not follow it (automations, workflows, escalation rules, satisfaction ratings, side conversations, ticket links) now use the tables with that prefix. Parts of them read or wrote the `escalated_` tables, which failed or mixed with another install in the same database.
-- Transferring a chat to an agent together with a department checks whether that agent can open the ticket in the new department, not in the one it leaves.
+- Transferring a chat to an agent together with a department checks whether that agent can open the ticket in the new department, not in the one it leaves. The note about the transfer is also kept when the agent who made it is not in the new department.
 - Newsletter previews, test mails and the browser page link directly to the address instead of through a tracking link.
 
 ## [0.2.20] - 2026-12-29

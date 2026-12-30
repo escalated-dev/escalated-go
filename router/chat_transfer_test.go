@@ -188,6 +188,11 @@ func TestChatTransferChecksTheAgentInTheNewDepartment(t *testing.T) {
 	if got, _ := f.esc.Store.GetTicket(ctx, ticket.ID); got.DepartmentID == nil || *got.DepartmentID != to {
 		t.Errorf("the ticket is in department %v, want %d", got.DepartmentID, to)
 	}
+	// The one who transferred it is not in the new department; the note is there.
+	var note string
+	if err := db.QueryRow(sqldialect.Rebind(db, `SELECT body FROM escalated_replies WHERE ticket_id = ?`), ticket.ID).Scan(&note); err != nil || note != "Chat transferred to agent 6 in department Billing." {
+		t.Errorf("transfer note %q: %v", note, err)
+	}
 }
 
 // The shared ChatActionBar posts {type, id}.
