@@ -55,12 +55,9 @@ func (s *PostgresStore) UpdateChatSession(ctx context.Context, cs *models.ChatSe
 	return err
 }
 
-// UpdateChatSessionAndTicket saves both or, on an error, neither. One that is
-// gone or out of the user's sight by now is an error (sql.ErrNoRows).
+// UpdateChatSessionAndTicket saves both or, on an error, neither.
 func (s *PostgresStore) UpdateChatSessionAndTicket(ctx context.Context, cs *models.ChatSession, t *models.Ticket) error {
-	session, ticket := s.chatSessionUpdate(cs), s.ticketUpdate(t)
-	session.Required, ticket.Required = true, true
-	return ticketaccess.ExecTx(ctx, s.db, session, ticket)
+	return ticketaccess.ExecTx(ctx, s.db, s.chatSessionUpdate(cs), s.ticketUpdate(t))
 }
 
 // chatSessionUpdate is the statement of UpdateChatSession.
