@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With roles & permissions on, applying a macro on the ticket screen needs the permission for each of its actions, as the staff API already asks. A refused macro changes nothing.
 - `POST /agent/tickets/{ticketId}/macros/{macroId}/apply` answers 404 for a macro that is neither shared nor the agent's own, and records the agent as the author of its replies and notes. `GET /agent/macros` and `GET /agent/canned-responses` now list the agent's own too.
 - Side conversations and ticket links can be answered, closed or removed only through their own ticket. Another ticket's gives 404.
+- With roles & permissions on, or with `Config.StaffPermissions`, the permissions for a status change, a bulk action and an internal reply are decided from the same fields the request is handled with, whatever its content type and the letter case of the field names. A public reply always needs `reply.create`.
 
 ### Fixed
 
