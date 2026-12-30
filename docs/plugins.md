@@ -82,12 +82,8 @@ data is kept, so activating it again finds it.
 
 ## SDK plugins
 
-Install the runtime and the plugins in your project with npm, then switch the
-bridge on:
-
-```sh
-npm install @escalated-dev/plugin-runtime @escalated-dev/plugin-slack
-```
+The runtime and the plugins are not on npm yet. Build them from their GitHub releases and install the packages in your project, as the [runtime installation guide](https://github.com/escalated-dev/escalated-plugin-runtime/blob/master/docs/installation.md) shows.
+Then switch the bridge on:
 
 ```go
 cfg.Plugins.Runtime = plugins.RuntimeConfig{
