@@ -166,7 +166,9 @@ id**. So:
   the page carrying `flash.two_factor_setup {qr_uri, recovery_codes}`;
   `POST .../confirm` with `code` confirms it, answers with
   `flash.two_factor_confirmed {recovery_codes}` and counts as passing the
-  challenge for this session; `POST .../disable` removes it. With no session
+  challenge for this session; `POST .../disable` takes `code` or
+  `recovery_code` and removes it. An unfinished setup is removed without one.
+  With no session
   to flash through, setup and confirm answer with the page itself
   (`Cache-Control: no-store`). Secrets and recovery codes are stored sealed
   (AES-256-GCM under a key derived from the secret) and are never in props.
@@ -177,7 +179,8 @@ id**. So:
   {"message", "two_factor_required": true}`. `POST /two-factor/challenge` takes
   `code` or `recovery_code`; success goes to the page that was asked for (or
   the agent dashboard / admin reports), failure is a validation error on the
-  field sent. Five attempts a minute per user, then 429.
+  field sent. The challenge and `disable` share a limit of five attempts a
+  minute per user, then 429.
 - **Recovery codes**: eight single-use codes, issued at setup. A code that
   signs someone in is removed.
 - **Requiring it**: `Config.Access.TwoFactorRequired`
@@ -188,7 +191,7 @@ id**. So:
   enrolment page and can use nothing else. `escalated.two_factor_required` is
   shared with every page.
 - **Lost device**: `esc.TwoFactor().Disable(ctx, userID)` clears a user's
-  enrolment (escalated-laravel's `escalated:two-factor:reset`).
+  enrolment without a code (escalated-laravel's `escalated:two-factor:reset`).
 - API token requests are not challenged: the token API is not session-based.
 
 With the switch off, nobody is challenged, the enrolment and challenge routes

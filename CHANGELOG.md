@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Update `github.com/russellhaering/gosaml2` to 0.13.0 and `github.com/russellhaering/goxmldsig` to 1.6.2, which SAML sign-in uses. They stop crafted SAML responses from using excessive CPU and memory. gosaml2 0.13.0 also changes how encrypted assertions are handled; escalated-go refuses those before gosaml2 reads them, so no identity provider setting has to change.
+
+## [0.2.19] - 2026-12-29
+
 ### Fixed
 
 - Read inline SES mail sent with UTF-8 encoding (`UTF8`), or with no encoding as in the SES sample notification, as raw MIME. Only base64 content is decoded, so these messages no longer arrive without a body.
@@ -16,9 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
-- Update `github.com/russellhaering/gosaml2` to 0.13.0 and `github.com/russellhaering/goxmldsig` to 1.6.2, which SAML sign-in uses. They stop crafted SAML responses from using excessive CPU and memory. gosaml2 0.13.0 also changes how encrypted assertions are handled; escalated-go refuses those before gosaml2 reads them, so no identity provider setting has to change.
+- Turning two-factor off needs an authenticator or recovery code. It shares the challenge's limit of five attempts a minute. An unfinished setup is still removed without a code, and `esc.TwoFactor().Disable` still resets an enrolment after a lost device.
+- A recovery code can be used only once, also by two sign-ins at the same moment.
 - `go.mod` sets `toolchain go1.26.12`, so builds of this repo use a Go release with the current standard library fixes. The `go 1.26.9` minimum is unchanged, and the toolchain line has no effect on apps that depend on the library.
 - The Docker demo host app (`docker/host-app`) now has a `go.sum` and a `replace` to the repository root, so its dependencies can be checked for vulnerabilities.
+
+### Upgrading
+
+- This patch adds no database migrations.
+- Update the published UI assets together with this version, from `@escalated-dev/escalated` 0.12.16 or later. Older ones do not ask for the code that turning two-factor off now needs.
 
 ## [0.2.18] - 2026-12-19
 

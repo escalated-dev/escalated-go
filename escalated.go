@@ -49,7 +49,7 @@ import (
 )
 
 // Version is the current version of the Escalated Go package.
-const Version = "0.2.18"
+const Version = "0.2.19"
 
 // Escalated is the central container that holds the store, renderer, and config.
 // Create one with New() and pass it to router.MountChi or router.MountStdlib.
@@ -793,7 +793,7 @@ func (e *Escalated) accessKey() []byte {
 }
 
 // TwoFactor returns the two-factor enrolments over the host database. Use
-// TwoFactor().Disable(ctx, userID) to clear a user's enrolment after a lost
+// TwoFactor().Disable(ctx, userID), which asks for no code, to clear a user's enrolment after a lost
 // device (escalated-laravel's escalated:two-factor:reset). Nil without a
 // database.
 func (e *Escalated) TwoFactor() *access.TwoFactor {
