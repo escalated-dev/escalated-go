@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
+- Update `github.com/russellhaering/gosaml2` to 0.13.0 and `github.com/russellhaering/goxmldsig` to 1.6.2, which SAML sign-in uses. They stop crafted SAML responses from using excessive CPU and memory. gosaml2 0.13.0 also changes how encrypted assertions are handled; escalated-go refuses those before gosaml2 reads them, so no identity provider setting has to change.
 - `go.mod` sets `toolchain go1.26.12`, so builds of this repo use a Go release with the current standard library fixes. The `go 1.26.9` minimum is unchanged, and the toolchain line has no effect on apps that depend on the library.
 - The Docker demo host app (`docker/host-app`) now has a `go.sum` and a `replace` to the repository root, so its dependencies can be checked for vulnerabilities.
 
