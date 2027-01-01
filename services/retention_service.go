@@ -341,7 +341,13 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 	defer cancel()
 	release := context.AfterFunc(caller, cancel)
 	defer release()
-	tx, err := rs.db.BeginTx(ctx, nil)
+	postgres := rs.q("?") != "?"
+	var options *sql.TxOptions
+	if postgres {
+		// What others committed while this waited for a lock must be seen.
+		options = &sql.TxOptions{Isolation: sql.LevelReadCommitted}
+	}
+	tx, err := rs.db.BeginTx(ctx, options)
 	if err != nil {
 		return false, err
 	}
@@ -352,7 +358,7 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 			return false, err
 		}
 	}
-	if a.path != "" && rs.q("?") != "?" {
+	if postgres && a.path != "" {
 		// Two purges deleting the last two attachments of one file would each
 		// still see the other's row and leave the file. SQLite has one writer.
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", a.path); err != nil {
