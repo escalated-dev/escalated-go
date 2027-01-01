@@ -369,7 +369,13 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 		return false, err
 	}
 	if a.path != "" && others == 0 {
-		err := rs.files.Delete(ctx, a.path)
+		// The storage has a limit of its own: a slow deletion that succeeds
+		// after all must still be able to commit.
+		limit.Stop()
+		storage, done := context.WithTimeout(ctx, attachmentStepLimit)
+		err := rs.files.Delete(storage, a.path)
+		done()
+		limit.Reset(attachmentStepLimit) // leave time to commit
 		switch {
 		case errors.Is(err, errors.ErrUnsupported):
 			log.Printf("escalated: data retention: the file of attachment %d is not in the attachment storage and was left: %v", a.id, err)
@@ -377,7 +383,6 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 			log.Printf("escalated: data retention: attachment %d stays, its file could not be deleted: %v", a.id, err)
 			return false, nil
 		}
-		limit.Reset(attachmentStepLimit) // the file is gone: leave time to commit
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
@@ -452,15 +457,20 @@ func (rs *RetentionService) deleteTickets(ctx context.Context, cutoff time.Time,
 // that one. Without a merge from the one to the other the attachment stays, as
 // its reply may be gone and the id in use by another.
 func (rs *RetentionService) attachmentsFollowMerges(ctx context.Context) error {
-	a, r, t := rs.t("attachments"), rs.t("replies"), rs.t("tickets")
-	_, err := rs.db.ExecContext(ctx, `WITH RECURSIVE merged (source, target) AS (
-			SELECT id, merged_into_id FROM `+t+` WHERE merged_into_id IS NOT NULL
-			UNION SELECT m.source, t.merged_into_id FROM merged m JOIN `+t+` t ON t.id = m.target WHERE t.merged_into_id IS NOT NULL
-		)
-		UPDATE `+a+` SET ticket_id = (SELECT r.ticket_id FROM `+r+` r WHERE r.id = `+a+`.reply_id)
-		WHERE ticket_id IN (SELECT source FROM merged) AND EXISTS (
-			SELECT 1 FROM `+r+` r JOIN merged m ON m.target = r.ticket_id WHERE r.id = `+a+`.reply_id AND m.source = `+a+`.ticket_id)`)
+	_, err := rs.db.ExecContext(ctx, attachmentsFollowMergesSQL(rs.t("attachments"), rs.t("replies"), rs.t("tickets")))
 	return err
+}
+
+// attachmentsFollowMergesSQL is that update for tables a (attachments),
+// r (replies) and t (tickets).
+func attachmentsFollowMergesSQL(a, r, t string) string {
+	return `WITH RECURSIVE merged (source, target) AS (
+			SELECT id, merged_into_id FROM ` + t + ` WHERE merged_into_id IS NOT NULL
+			UNION SELECT m.source, t.merged_into_id FROM merged m JOIN ` + t + ` t ON t.id = m.target WHERE t.merged_into_id IS NOT NULL
+		)
+		UPDATE ` + a + ` SET ticket_id = (SELECT r.ticket_id FROM ` + r + ` r WHERE r.id = ` + a + `.reply_id)
+		WHERE ticket_id IN (SELECT source FROM merged) AND EXISTS (
+			SELECT 1 FROM ` + r + ` r JOIN merged m ON m.target = r.ticket_id WHERE r.id = ` + a + `.reply_id AND m.source = ` + a + `.ticket_id)`
 }
 
 // deleteTicketRows deletes the tickets and every row pointing at them.

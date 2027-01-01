@@ -428,6 +428,14 @@ func (hanging) Delete(ctx context.Context, _ string) error {
 	}
 }
 
+// slow is a storage that ignores ctx and takes longer than the step limit.
+type slow struct{}
+
+func (slow) Delete(context.Context, string) error {
+	time.Sleep(3 * attachmentStepLimit)
+	return nil
+}
+
 func TestPurgeDoesNotWaitWithoutEnd(t *testing.T) {
 	f := newRetentionFixture(t)
 	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
@@ -443,6 +451,13 @@ func TestPurgeDoesNotWaitWithoutEnd(t *testing.T) {
 	if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); ok || err != nil || f.count("attachments", "1 = 1") != 1 {
 		t.Errorf("hanging storage: %v %v", ok, err)
 	}
+
+	// A slow storage that deletes the file after all: the row goes too.
+	f.rs.WithFiles(slow{})
+	if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); !ok || err != nil || f.count("attachments", "1 = 1") != 0 {
+		t.Errorf("slow storage: %v %v", ok, err)
+	}
+	f.rs.WithFiles(hanging{})
 
 	// For the database: the caller can still cancel.
 	f.db.SetMaxOpenConns(1)
@@ -532,6 +547,25 @@ func TestPurgeTakesAttachmentsLeftOnAnotherTicket(t *testing.T) {
 	files := &fakeFiles{files: map[string]bool{"/moved": true}}
 	if _, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false); err != nil || len(files.files) != 0 || f.count("attachments", "1 = 1") != 0 || f.count("tickets", "id = ?", source) != 1 {
 		t.Errorf("%v, files %v", err, files.files)
+	}
+}
+
+// A ticket can be merged again after a merge that left attachments on it.
+func TestMergeAgainKeepsAttachmentsWithTheirReplies(t *testing.T) {
+	f := newRetentionFixture(t)
+	now := time.Now()
+	first := f.ticket("MRG-FIRST", models.StatusOpen, nil)
+	second := f.ticket("MRG-SECOND", models.StatusOpen, nil)
+	source := f.ticket("MRG-SOURCE", models.StatusClosed, &now)
+	f.exec(`DELETE FROM escalated_attachments`)
+	moved := f.attachment(source, "/moved", now)
+	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, first, moved)
+	f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, first, source)
+	if _, _, err := (&TicketMergeService{DB: f.db}).Merge(f.ctx, source, "MRG-SECOND", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("attachments", "id = ? AND ticket_id = ?", moved, first) != 1 || f.count("attachments", "ticket_id = ?", second) != 0 {
+		t.Error("the attachment is not on the ticket of its reply")
 	}
 }
 

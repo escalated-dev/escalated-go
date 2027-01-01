@@ -83,6 +83,14 @@ func (m *TicketMergeService) Merge(ctx context.Context, sourceID int64, targetRe
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if source.merged {
+		// An earlier merge may have left attachments of moved replies here. Once
+		// merged_into_id changes nothing shows where they belong.
+		if _, err := tx.ExecContext(ctx, m.q(attachmentsFollowMergesSQL("escalated_attachments", "escalated_replies", "escalated_tickets"))); err != nil {
+			return 0, "", err
+		}
+	}
+
 	// The system notes carry no author, as in Laravel; who merged is on the
 	// activity log.
 	now := time.Now()
