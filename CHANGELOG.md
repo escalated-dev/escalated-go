@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.21] - 2027-01-01
+
 ### Security
 
 - A newsletter can be edited only while it is a draft or scheduled. Editing or scheduling a scheduled one needs `newsletters.send`, not only `newsletters.manage`.
