@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -425,6 +426,58 @@ func (hanging) Delete(ctx context.Context, _ string) error {
 		return ctx.Err()
 	case <-time.After(10 * time.Second):
 		return nil
+	}
+}
+
+// Two purges may each delete one of the last two attachments of a file.
+func TestPurgesAtOnceDoNotLeaveASharedFile(t *testing.T) {
+	f := newRetentionFixture(t)
+	if f.rs.q("?") == "?" {
+		t.Skip("SQLite has one writer")
+	}
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-SHARED", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	first, second := f.attachment(ticket, "/shared", old), f.attachment(ticket, "/shared", old)
+	files := &fakeFiles{files: map[string]bool{"/shared": true}}
+	f.rs.WithFiles(files)
+
+	other, err := f.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Rollback() }()
+	for _, q := range []string{"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "DELETE FROM escalated_attachments WHERE storage_path = $1 AND id = " + strconv.FormatInt(first, 10)} {
+		if _, err := other.Exec(q, "/shared"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		ok, err := f.rs.deleteAttachment(f.ctx, expiredAttachment{id: second, ticket: ticket, path: "/shared"}, "created_at < ?", []any{now}, nil)
+		if err == nil && !ok {
+			err = errors.New("not deleted")
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Errorf("did not wait for the other purge: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := other.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting after the other purge ended")
+	}
+	if len(files.files) != 0 {
+		t.Error("the file was left without an attachment")
 	}
 }
 

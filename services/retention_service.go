@@ -352,6 +352,13 @@ func (rs *RetentionService) deleteAttachment(ctx context.Context, a expiredAttac
 			return false, err
 		}
 	}
+	if a.path != "" && rs.q("?") != "?" {
+		// Two purges deleting the last two attachments of one file would each
+		// still see the other's row and leave the file. SQLite has one writer.
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", a.path); err != nil {
+			return false, err
+		}
+	}
 	res, err := tx.ExecContext(ctx, rs.q("DELETE FROM "+rs.t("attachments")+" WHERE id = ? AND COALESCE(ticket_id, 0) = ? AND COALESCE(storage_path, '') = ? AND "+where), append([]any{a.id, a.ticket, a.path}, args...)...)
 	if err != nil {
 		return false, err
