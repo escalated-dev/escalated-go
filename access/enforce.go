@@ -185,13 +185,20 @@ func replyPermissions(in *input, route string) []string {
 	return required
 }
 
-// closing is ticket.close when any value of the field is a status that needs it.
+// maxStatusValues is how many different values of one field closing looks up.
+const maxStatusValues = 10
+
+// closing is ticket.close when any value of the field is a status that needs it,
+// or when there are more values than a real request has.
 func (e *Enforcer) closing(ctx context.Context, in *input, key string) []string {
 	seen := map[string]bool{}
 	for _, value := range in.values(key) {
 		value = strings.TrimSpace(value)
 		if seen[value] {
 			continue
+		}
+		if len(seen) == maxStatusValues {
+			return []string{"ticket.close"}
 		}
 		seen[value] = true
 		if e.Status != nil {
