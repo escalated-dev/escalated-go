@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -194,5 +195,419 @@ func TestRetentionPreview(t *testing.T) {
 	f.exec(`UPDATE escalated_attachments SET created_at = ?`, old)
 	if p := f.rs.Preview(f.ctx, time.Now()); p.Tickets != 1 || p.Attachments != 1 || p.AuditLogs != 0 {
 		t.Fatalf("preview %+v", p)
+	}
+}
+
+// fakeFiles is an attachment storage with these files.
+type fakeFiles struct {
+	files map[string]bool
+	fail  map[string]error
+}
+
+func (s *fakeFiles) Delete(_ context.Context, path string) error {
+	if err := s.fail[path]; err != nil {
+		return err
+	}
+	delete(s.files, path)
+	return nil
+}
+
+func (f *retentionFixture) attachment(ticket int64, path string, at time.Time) int64 {
+	f.t.Helper()
+	return f.insert(`INSERT INTO escalated_attachments (ticket_id, original_filename, mime_type, storage_path, created_at) VALUES (?, 'f', 'text/plain', ?, ?)`, ticket, path, at)
+}
+
+func TestPurgeExpiredDeletesTheFilesOfTickets(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_closed_tickets", "1_year")
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	stuck := f.ticket("RET-STUCK", models.StatusClosed, &old)
+	expired := f.ticket("RET-OLD", models.StatusClosed, &old)
+	foreign := f.ticket("RET-FOREIGN", models.StatusClosed, &old)
+	kept := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(stuck, "/stuck", now)
+	f.attachment(expired, "/own", now)
+	f.attachment(expired, "/shared", now)
+	f.attachment(foreign, "/foreign", now)
+	f.attachment(kept, "/shared", now)
+	files := &fakeFiles{
+		files: map[string]bool{"/stuck": true, "/own": true, "/shared": true, "/foreign": true},
+		fail:  map[string]error{"/stuck": errors.New("offline"), "/foreign": errors.ErrUnsupported},
+	}
+	f.rs.WithFiles(files)
+
+	if _, err := f.rs.PurgeExpired(f.ctx, now, true); err != nil || len(files.files) != 4 {
+		t.Fatalf("dry run: %v, files %v", err, files.files)
+	}
+	rep, err := f.rs.PurgeExpired(f.ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.ClosedTicketsDeleted != 2 || f.count("tickets", "id IN (?, ?)", expired, foreign) != 0 {
+		t.Errorf("report %+v", rep)
+	}
+	if files.files["/own"] || !files.files["/shared"] {
+		t.Errorf("files left: %v", files.files)
+	}
+	// A ticket whose file cannot be deleted now stays whole for the next run.
+	if f.count("tickets", "id = ?", stuck) != 1 || f.count("replies", "ticket_id = ?", stuck) != 1 || f.count("attachments", "ticket_id = ?", stuck) != 1 {
+		t.Error("the ticket whose file could not be deleted was purged")
+	}
+	delete(files.fail, "/stuck")
+	if _, err := f.rs.PurgeExpired(f.ctx, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if files.files["/stuck"] || f.count("tickets", "id = ?", stuck) != 0 {
+		t.Error("the next run did not purge it")
+	}
+}
+
+// A deletion that succeeded stays done when the next file fails, so no kept
+// attachment points at a file that is gone.
+func TestPurgeExpiredKeepsNoAttachmentWithoutItsFile(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_closed_tickets", "1_year")
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	ticket := f.ticket("RET-HALF", models.StatusClosed, &old)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(ticket, "/first", now)
+	f.attachment(ticket, "/stuck", now)
+	files := &fakeFiles{files: map[string]bool{"/first": true, "/stuck": true}, fail: map[string]error{"/stuck": errors.New("offline")}}
+	rep, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.ClosedTicketsDeleted != 0 || f.count("tickets", "id = ?", ticket) != 1 || files.files["/first"] ||
+		f.count("attachments", "storage_path = '/first'") != 0 || f.count("attachments", "storage_path = '/stuck'") != 1 {
+		t.Errorf("report %+v, files %v, %d attachments", rep, files.files, f.count("attachments", "1 = 1"))
+	}
+}
+
+// Tickets are checked again when they are deleted, as deleting files between
+// listing and deleting them can take long.
+func TestDeleteTicketsChecksThemAgain(t *testing.T) {
+	f := newRetentionFixture(t)
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	reopened := f.ticket("RET-REOPENED", models.StatusOpen, &old)
+	recent := f.ticket("RET-RECENT", models.StatusClosed, &now)
+	attached := f.ticket("RET-ATTACHED", models.StatusClosed, &old)
+	expired := f.ticket("RET-OLD", models.StatusClosed, &old)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(attached, "/new", now)
+	ids := []any{reopened, recent, attached, expired}
+	cutoff := now.AddDate(-1, 0, 0)
+
+	n, err := f.rs.WithFiles(&fakeFiles{}).deleteTickets(f.ctx, cutoff, ids)
+	if err != nil || n != 1 || f.count("tickets", "id = ?", expired) != 0 || f.count("tickets", "1 = 1") != 3 || f.count("attachments", "1 = 1") != 1 {
+		t.Errorf("with files: %d %v, %d tickets left", n, err, f.count("tickets", "1 = 1"))
+	}
+	n, err = f.rs.WithFiles(nil).deleteTickets(f.ctx, cutoff, ids)
+	if err != nil || n != 1 || f.count("tickets", "id IN (?, ?)", reopened, recent) != 2 {
+		t.Errorf("without files: %d %v, %d tickets left", n, err, f.count("tickets", "1 = 1"))
+	}
+}
+
+// An attachment listed for the purge is deleted only while it is the one that
+// was listed, and its file only while no other attachment uses it.
+func TestDeleteAttachmentChecksItAgain(t *testing.T) {
+	f := newRetentionFixture(t)
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	files := &fakeFiles{files: map[string]bool{"/a": true, "/b": true, "/c": true, "/d": true}}
+	f.rs.WithFiles(files)
+	where, args := "created_at < ?", []any{now.AddDate(0, 0, -90)}
+	list := func(path string) expiredAttachment {
+		id := f.attachment(ticket, path, old)
+		batch, err := f.rs.attachmentBatch(f.ctx, where, args, id-1)
+		if err != nil || len(batch) != 1 {
+			t.Fatalf("list: %v %v", batch, err)
+		}
+		return batch[0]
+	}
+	remove := func(what string, a expiredAttachment, want bool) {
+		t.Helper()
+		if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); err != nil || ok != want {
+			t.Errorf("%s: %v %v", what, ok, err)
+		}
+	}
+
+	// The id went to another attachment since.
+	a := list("/a")
+	f.exec(`UPDATE escalated_attachments SET created_at = ? WHERE id = ?`, now, a.id)
+	remove("newer one", a, false)
+	b := list("/b")
+	f.exec(`UPDATE escalated_attachments SET storage_path = '/other' WHERE id = ?`, b.id)
+	remove("another file", b, false)
+	c := list("/c")
+	f.exec(`UPDATE escalated_attachments SET ticket_id = ? WHERE id = ?`, f.ticket("RET-OTHER", models.StatusOpen, nil), c.id)
+	remove("another ticket", c, false)
+	if n := f.count("attachments", "id IN (?, ?, ?)", a.id, b.id, c.id); n != 3 || len(files.files) != 4 {
+		t.Errorf("%d attachments, files %v", n, files.files)
+	}
+
+	// Another attachment started to use the file.
+	d := list("/d")
+	f.attachment(ticket, "/d", now)
+	remove("shared since", d, true)
+	if !files.files["/d"] {
+		t.Error("a file in use was deleted")
+	}
+}
+
+// cancelling stops the purge while it deletes a file.
+type cancelling struct {
+	*fakeFiles
+	cancel func()
+}
+
+func (s cancelling) Delete(ctx context.Context, path string) error {
+	s.cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.fakeFiles.Delete(ctx, path)
+}
+
+func TestCancelledPurgeFinishesTheAttachmentItIsAt(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_attachments", "90_days")
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	f.attachment(ticket, "/first", old)
+	f.attachment(ticket, "/second", old)
+	files := &fakeFiles{files: map[string]bool{"/first": true, "/second": true}}
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+
+	if _, err := f.rs.WithFiles(cancelling{files, cancel}).PurgeExpired(ctx, now, false); !errors.Is(err, context.Canceled) {
+		t.Errorf("purge: %v", err)
+	}
+	if files.files["/first"] || !files.files["/second"] || f.count("attachments", "storage_path = '/first'") != 0 || f.count("attachments", "storage_path = '/second'") != 1 {
+		t.Errorf("files %v, %d attachments", files.files, f.count("attachments", "1 = 1"))
+	}
+}
+
+func TestPurgeExpiredDeletesTheFilesOfAttachments(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_attachments", "90_days")
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	for _, path := range []string{"/stuck", "/own", "/twice", "/twice", "/shared"} {
+		f.attachment(ticket, path, old)
+	}
+	f.attachment(ticket, "/shared", now)
+	files := &fakeFiles{
+		files: map[string]bool{"/stuck": true, "/own": true, "/twice": true, "/shared": true},
+		fail:  map[string]error{"/stuck": errors.New("offline")},
+	}
+	rep, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.AttachmentsDeleted != 4 || f.count("attachments", "1 = 1") != 2 {
+		t.Errorf("report %+v, %d rows left", rep, f.count("attachments", "1 = 1"))
+	}
+	if len(files.files) != 2 || !files.files["/stuck"] || !files.files["/shared"] {
+		t.Errorf("files left: %v", files.files)
+	}
+}
+
+// hanging is a storage that does not answer.
+type hanging struct{}
+
+func (hanging) Delete(ctx context.Context, _ string) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(10 * time.Second):
+		return nil
+	}
+}
+
+// slow is a storage that ignores ctx and takes longer than the step limit.
+type slow struct{}
+
+func (slow) Delete(context.Context, string) error {
+	time.Sleep(3 * attachmentStepLimit)
+	return nil
+}
+
+func TestPurgeDoesNotWaitWithoutEnd(t *testing.T) {
+	f := newRetentionFixture(t)
+	now, old := time.Now(), time.Now().AddDate(0, 0, -200)
+	ticket := f.ticket("RET-OPEN", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	a := expiredAttachment{id: f.attachment(ticket, "/a", old), ticket: ticket, path: "/a"}
+	f.rs.WithFiles(hanging{})
+	where, args := "created_at < ?", []any{now}
+
+	// For the storage: the row stays for the next run.
+	defer func(d time.Duration) { attachmentStepLimit = d }(attachmentStepLimit)
+	attachmentStepLimit = 50 * time.Millisecond
+	if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); ok || err != nil || f.count("attachments", "1 = 1") != 1 {
+		t.Errorf("hanging storage: %v %v", ok, err)
+	}
+
+	// A slow storage that deletes the file after all: the row goes too.
+	f.rs.WithFiles(slow{})
+	if ok, err := f.rs.deleteAttachment(f.ctx, a, where, args, nil); !ok || err != nil || f.count("attachments", "1 = 1") != 0 {
+		t.Errorf("slow storage: %v %v", ok, err)
+	}
+	f.rs.WithFiles(hanging{})
+
+	// For the database: the caller can still cancel.
+	f.db.SetMaxOpenConns(1)
+	busy, err := f.db.Conn(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(f.ctx, 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.rs.deleteAttachment(ctx, a, where, args, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("deleted without a connection")
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("cancelling does not end the wait for a connection")
+	}
+	_ = busy.Close()
+}
+
+// Attachments an earlier merge left on the merged ticket belong to the ticket
+// their reply is on, and are purged with that one only.
+func TestPurgeKeepsAttachmentsOfRepliesThatMoved(t *testing.T) {
+	for name, storage := range map[string]bool{"with files": true, "without files": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newRetentionFixture(t)
+			f.set("retention_closed_tickets", "1_year")
+			now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+			target := f.ticket("RET-TARGET", models.StatusOpen, nil)
+			source := f.ticket("RET-SOURCE", models.StatusClosed, &old)
+			f.exec(`DELETE FROM escalated_attachments`)
+			moved, own := f.attachment(source, "/moved", now), f.attachment(source, "/own", now)
+			f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, target, moved)
+			// Merged into a ticket that was merged into the target.
+			between := f.ticket("RET-BETWEEN", models.StatusClosed, &now)
+			f.exec(`DELETE FROM escalated_attachments WHERE ticket_id = ?`, between)
+			f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, between, source)
+			f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, target, between)
+			// Not merged: the id of its reply went to one of another ticket.
+			reused := f.attachment(f.ticket("RET-REUSED", models.StatusOpen, nil), "/reused", now)
+			f.exec(`DELETE FROM escalated_attachments WHERE storage_path = '/p'`)
+			f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, target, reused)
+			files := &fakeFiles{files: map[string]bool{"/moved": true, "/own": true, "/reused": true}}
+			if storage {
+				f.rs.WithFiles(files)
+			}
+
+			rep, err := f.rs.PurgeExpired(f.ctx, now, false)
+			if err != nil || rep.ClosedTicketsDeleted != 1 {
+				t.Fatalf("%+v %v", rep, err)
+			}
+			if f.count("attachments", "id = ? AND ticket_id = ?", moved, target) != 1 || !files.files["/moved"] {
+				t.Errorf("the attachment of a reply that stays was purged, files %v", files.files)
+			}
+			if f.count("attachments", "id = ?", own) != 0 || files.files["/own"] == storage {
+				t.Errorf("the ticket's own attachment: files %v", files.files)
+			}
+
+			// It goes with the ticket its reply is on.
+			f.exec(`UPDATE escalated_tickets SET status = ?, closed_at = ? WHERE id = ?`, models.StatusClosed, old, target)
+			if _, err := f.rs.PurgeExpired(f.ctx, now, false); err != nil || f.count("attachments", "id = ?", moved) != 0 || files.files["/moved"] == storage {
+				t.Errorf("target purged: %v, files %v", err, files.files)
+			}
+			if f.count("attachments", "id = ? AND reply_id IS NULL", reused) != 1 || !files.files["/reused"] {
+				t.Error("an attachment went with the reply of another ticket")
+			}
+		})
+	}
+}
+
+// The merged ticket may outlive the one its replies moved to.
+func TestPurgeTakesAttachmentsLeftOnAnotherTicket(t *testing.T) {
+	f := newRetentionFixture(t)
+	f.set("retention_closed_tickets", "1_year")
+	now, old := time.Now(), time.Now().AddDate(-2, 0, 0)
+	target := f.ticket("RET-TARGET", models.StatusClosed, &old)
+	source := f.ticket("RET-SOURCE", models.StatusClosed, &now)
+	f.exec(`DELETE FROM escalated_attachments`)
+	moved := f.attachment(source, "/moved", now)
+	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, target, moved)
+	f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, target, source)
+	files := &fakeFiles{files: map[string]bool{"/moved": true}}
+	if _, err := f.rs.WithFiles(files).PurgeExpired(f.ctx, now, false); err != nil || len(files.files) != 0 || f.count("attachments", "1 = 1") != 0 || f.count("tickets", "id = ?", source) != 1 {
+		t.Errorf("%v, files %v", err, files.files)
+	}
+}
+
+// A ticket can be merged again after a merge that left attachments on it.
+func TestMergeAgainKeepsAttachmentsWithTheirReplies(t *testing.T) {
+	f := newRetentionFixture(t)
+	now := time.Now()
+	first := f.ticket("MRG-FIRST", models.StatusOpen, nil)
+	second := f.ticket("MRG-SECOND", models.StatusOpen, nil)
+	source := f.ticket("MRG-SOURCE", models.StatusClosed, &now)
+	f.exec(`DELETE FROM escalated_attachments`)
+	moved := f.attachment(source, "/moved", now)
+	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, first, moved)
+	f.exec(`UPDATE escalated_tickets SET merged_into_id = ? WHERE id = ?`, first, source)
+	if _, _, err := (&TicketMergeService{DB: f.db}).Merge(f.ctx, source, "MRG-SECOND", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("attachments", "id = ? AND ticket_id = ?", moved, first) != 1 || f.count("attachments", "ticket_id = ?", second) != 0 {
+		t.Error("the attachment is not on the ticket of its reply")
+	}
+}
+
+func TestMergeTakesTheAttachmentsOfRepliesAlong(t *testing.T) {
+	f := newRetentionFixture(t)
+	now := time.Now()
+	target := f.ticket("MRG-TARGET", models.StatusOpen, nil)
+	source := f.ticket("MRG-SOURCE", models.StatusOpen, nil)
+	f.exec(`DELETE FROM escalated_attachments`)
+	ofReply, own := f.attachment(source, "/reply", now), f.attachment(source, "/own", now)
+	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies WHERE ticket_id = ?) WHERE id = ?`, source, ofReply)
+	if _, _, err := (&TicketMergeService{DB: f.db}).Merge(f.ctx, source, "MRG-TARGET", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("attachments", "id = ? AND ticket_id = ?", ofReply, target) != 1 || f.count("attachments", "id = ? AND ticket_id = ?", own, source) != 1 {
+		t.Error("attachments are not on the ticket of their reply")
+	}
+}
+
+func TestDeletingAReplyClearsItFromItsAttachments(t *testing.T) {
+	f := newRetentionFixture(t)
+	ticket := f.ticket("DEL-REPLY", models.StatusOpen, nil)
+	f.exec(`UPDATE escalated_attachments SET reply_id = (SELECT MIN(id) FROM escalated_replies)`)
+	var reply int64
+	if err := f.db.QueryRow(`SELECT MIN(id) FROM escalated_replies`).Scan(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if testdb.Dialect(t) == "sqlite" {
+		// A reply that cannot be deleted keeps its attachments.
+		f.exec(`CREATE TRIGGER keep_replies BEFORE DELETE ON escalated_replies BEGIN SELECT RAISE(ABORT, 'kept'); END`)
+		if err := testdb.Store(t, f.db).DeleteReply(f.ctx, reply); err == nil {
+			t.Error("no error")
+		}
+		if f.count("attachments", "reply_id = ?", reply) != 1 {
+			t.Error("the attachment lost a reply that is still there")
+		}
+		f.exec(`DROP TRIGGER keep_replies`)
+	}
+	if err := testdb.Store(t, f.db).DeleteReply(f.ctx, reply); err != nil {
+		t.Fatal(err)
+	}
+	if f.count("replies", "id = ?", reply) != 0 || f.count("attachments", "ticket_id = ? AND reply_id IS NULL", ticket) != 1 {
+		t.Error("the attachment still names the reply")
 	}
 }

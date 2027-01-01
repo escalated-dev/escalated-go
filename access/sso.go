@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"encoding/xml"
@@ -234,26 +236,34 @@ func parseCertificate(text string) (*x509.Certificate, error) {
 // stored server-side (the IdP's cross-site POST back carries no SameSite=Lax
 // cookie) and must come back as InResponseTo within SAMLRequestTTL.
 func (s *SSO) SAMLLoginURL(ctx context.Context) (string, error) {
+	to, _, err := s.SAMLStart(ctx)
+	return to, err
+}
+
+// SAMLStart is SAMLLoginURL with the ID of the AuthnRequest, for the cookie
+// that ties the sign-in to the browser (SAMLCookie).
+func (s *SSO) SAMLStart(ctx context.Context) (loginURL, requestID string, err error) {
 	cfg, err := s.Config(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	sp, err := s.serviceProvider(cfg, false)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if cfg["sso_login_url"] == "" {
-		return "", refuse("SAML refused: no IdP sign-in URL is configured")
+		return "", "", refuse("SAML refused: no IdP sign-in URL is configured")
 	}
 	doc, err := sp.BuildAuthRequestDocument()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	id := doc.Root().SelectAttrValue("ID", "")
 	if err := s.remember(ctx, "saml_request", id, s.now().Add(SAMLRequestTTL)); err != nil {
-		return "", err
+		return "", "", err
 	}
-	return sp.BuildAuthURLFromDocument("", doc)
+	loginURL, err = sp.BuildAuthURLFromDocument("", doc)
+	return loginURL, id, err
 }
 
 // SAMLMetadata is the SP metadata XML.
@@ -298,6 +308,22 @@ func (s *SSO) SAMLMetadata(ctx context.Context) ([]byte, error) {
 // (consumed) unless IdP-initiated sign-in is allowed; and the assertion ID
 // has not been accepted before.
 func (s *SSO) ValidateSAML(ctx context.Context, encoded string) (Identity, error) {
+	id, _, err := s.ValidateSAMLRequest(ctx, encoded)
+	return id, err
+}
+
+// ValidateSAMLRequest is ValidateSAML with the ID of the request the response
+// answers, or "" for one the IdP sent unasked. The assertion names the same
+// request in its signed SubjectConfirmationData.
+func (s *SSO) ValidateSAMLRequest(ctx context.Context, encoded string) (id Identity, requestID string, err error) {
+	id, err = s.validateSAML(ctx, encoded, &requestID)
+	if err != nil {
+		return Identity{}, "", err
+	}
+	return id, requestID, nil
+}
+
+func (s *SSO) validateSAML(ctx context.Context, encoded string, answers *string) (Identity, error) {
 	cfg, err := s.Config(ctx)
 	if err != nil {
 		return Identity{}, err
@@ -336,6 +362,7 @@ func (s *SSO) ValidateSAML(ctx context.Context, encoded string) (Identity, error
 	}
 
 	requestID := strings.TrimSpace(root.SelectAttrValue("InResponseTo", ""))
+	*answers = requestID
 	if requestID == "" {
 		if !s.AllowIdPInitiated {
 			return Identity{}, refuse("SAML refused: unsolicited response (no InResponseTo) and IdP-initiated sign-in is off")
@@ -444,6 +471,64 @@ func findAll(el *etree.Element, tag string) []*etree.Element {
 		out = append(out, findAll(child, tag)...)
 	}
 	return out
+}
+
+// SAMLCookiePrefix starts the name of the cookies that note which SAML
+// sign-ins a browser started, one for each.
+const SAMLCookiePrefix = "escalated_sso_saml_"
+
+// SAMLHandoffTTL is how long the link that finishes a SAML sign-in works.
+const SAMLHandoffTTL = 2 * time.Minute
+
+// SAMLCookie is the name of the cookie for the sign-in with this request ID.
+func SAMLCookie(requestID string) string {
+	sum := sha256.Sum256([]byte("saml\x00" + requestID))
+	return SAMLCookiePrefix + hex.EncodeToString(sum[:16])
+}
+
+type samlHandoff struct {
+	RequestID string   `json:"r"`
+	Identity  Identity `json:"i"`
+	Expires   int64    `json:"e"`
+}
+
+func handoffBox(key []byte) *TwoFactor {
+	return &TwoFactor{Key: append([]byte("sso saml handoff\x00"), key...)}
+}
+
+// SealSAML seals a checked identity into the token of the link that finishes
+// the sign-in. The IdP's cross-site POST carries no SameSite=Lax cookie; that
+// link, a GET, does.
+func (s *SSO) SealSAML(key []byte, requestID string, id Identity) (string, error) {
+	raw, err := json.Marshal(samlHandoff{RequestID: requestID, Identity: id, Expires: s.now().Add(SAMLHandoffTTL).Unix()})
+	if err != nil {
+		return "", err
+	}
+	return handoffBox(key).seal(raw)
+}
+
+// OpenSAML returns the identity in a SealSAML token, once, when started
+// reports that this browser started the sign-in with that request ID.
+func (s *SSO) OpenSAML(ctx context.Context, key []byte, token string, started func(requestID string) bool) (Identity, error) {
+	raw, err := handoffBox(key).open(token)
+	if err != nil {
+		return Identity{}, refuse("SAML refused: the sign-in link is not valid")
+	}
+	var v samlHandoff
+	if json.Unmarshal(raw, &v) != nil || v.RequestID == "" || s.now().Unix() >= v.Expires {
+		return Identity{}, refuse("SAML refused: the sign-in link has expired")
+	}
+	if !started(v.RequestID) {
+		return Identity{}, refuse("SAML refused: this browser did not start the sign-in")
+	}
+	claimed, err := s.claim(ctx, "saml_handoff", v.RequestID, time.Unix(v.Expires+1, 0))
+	if err != nil {
+		return Identity{}, err
+	}
+	if !claimed {
+		return Identity{}, refuse("SAML refused: the sign-in link was already used")
+	}
+	return v.Identity, nil
 }
 
 // ----------------------------------------------------------------- OAuth

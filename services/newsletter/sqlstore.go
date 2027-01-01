@@ -7,7 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
@@ -18,6 +20,10 @@ type SQLStore struct {
 	db      *sql.DB
 	prefix  string
 	dialect string
+
+	linkKeyMu sync.Mutex
+	linkKey   []byte
+	linkKeyAt time.Time // when to try again after a failure
 }
 
 func NewSQLStore(db *sql.DB, prefix, dialect string) *SQLStore {
@@ -198,6 +204,50 @@ func (s *SQLStore) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// A database that does not answer must not hold up sending or clicks.
+var (
+	linkKeyTimeout = 3 * time.Second
+	linkKeyRetry   = 10 * time.Second
+)
+
+// LinkKey is the install's key for click-tracking links, made on first use and
+// kept in the settings. Nil, so links stay unsigned, when it cannot be read or
+// saved within linkKeyTimeout; it is tried again after linkKeyRetry.
+func (s *SQLStore) LinkKey() []byte {
+	s.linkKeyMu.Lock()
+	defer s.linkKeyMu.Unlock()
+	if len(s.linkKey) > 0 {
+		return s.linkKey
+	}
+	if time.Now().Before(s.linkKeyAt) {
+		return nil
+	}
+	const setting = "newsletter.link_key"
+	ctx, cancel := context.WithTimeout(context.Background(), linkKeyTimeout)
+	defer cancel()
+	key, err := s.GetSetting(ctx, setting)
+	if err == nil && key == "" {
+		var fresh [32]byte
+		if _, err = rand.Read(fresh[:]); err == nil {
+			// Fills an empty value too. Another process may make a key at the
+			// same time: the first stays.
+			q := fmt.Sprintf(`INSERT INTO %s (key, value, created_at, updated_at) VALUES (%s,%s,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) 
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP WHERE %s.value IS NULL OR %s.value = ''`,
+				s.t("settings"), s.p(1), s.p(2), s.t("settings"), s.t("settings"))
+			if _, err = s.db.ExecContext(ctx, sqldialect.Rebind(s.db, q), setting, hex.EncodeToString(fresh[:])); err == nil {
+				key, err = s.GetSetting(ctx, setting)
+			}
+		}
+	}
+	if err != nil {
+		log.Printf("escalated: newsletter link key: %v", err)
+		s.linkKeyAt = time.Now().Add(linkKeyRetry)
+		return nil
+	}
+	s.linkKey = []byte(key)
+	return s.linkKey
+}
+
 func (s *SQLStore) ListNewsletters(ctx context.Context, statuses []string, limit int) ([]*models.Newsletter, error) {
 	args := make([]any, len(statuses))
 	for i, st := range statuses {
@@ -251,9 +301,53 @@ func (s *SQLStore) UpdateNewsletter(ctx context.Context, n *models.Newsletter) e
 	return err
 }
 
+// UpdateNewsletterFrom is UpdateNewsletter for a newsletter that still has
+// the status from. It reports whether it had.
+func (s *SQLStore) UpdateNewsletterFrom(ctx context.Context, n *models.Newsletter, from models.NewsletterStatus) (bool, error) {
+	return s.updateNewsletterFrom(ctx, s.db, n, from)
+}
+
+// sameNewsletter reports whether a and b would send the same mail to the same
+// list at the same time. PostgreSQL rounds times to microseconds.
+func sameNewsletter(a, b *models.Newsletter) bool {
+	return a.Subject == b.Subject && a.FromEmail == b.FromEmail && a.TargetListID == b.TargetListID &&
+		samePtr(a.FromName, b.FromName) && samePtr(a.ReplyTo, b.ReplyTo) && samePtr(a.TemplateID, b.TemplateID) &&
+		samePtr(a.Theme, b.Theme) && samePtr(a.BodyMarkdown, b.BodyMarkdown) &&
+		(a.ScheduledAt == nil) == (b.ScheduledAt == nil) && (a.ScheduledAt == nil || a.ScheduledAt.Sub(*b.ScheduledAt).Abs() < time.Millisecond)
+}
+
+func samePtr[T comparable](a, b *T) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func (s *SQLStore) updateNewsletterFrom(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, n *models.Newsletter, from models.NewsletterStatus) (bool, error) {
+	q := fmt.Sprintf(`UPDATE %s SET subject=%s, from_email=%s, from_name=%s, reply_to=%s, target_list_id=%s, template_id=%s,
+		theme=%s, body_markdown=%s, status=%s, scheduled_at=%s, updated_at=CURRENT_TIMESTAMP WHERE id=%s AND status=%s`,
+		s.t("newsletters"), s.p(1), s.p(2), s.p(3), s.p(4), s.p(5), s.p(6), s.p(7), s.p(8), s.p(9), s.p(10), s.p(11), s.p(12))
+	res, err := db.ExecContext(ctx, sqldialect.Rebind(s.db, q), n.Subject, n.FromEmail, n.FromName, n.ReplyTo, n.TargetListID, n.TemplateID, n.Theme, n.BodyMarkdown, n.Status, n.ScheduledAt, n.ID, from)
+	if err != nil {
+		return false, err
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
+}
+
 func (s *SQLStore) DeleteNewsletter(ctx context.Context, id int64) error {
 	_, err := s.db.ExecContext(ctx, sqldialect.Rebind(s.db, fmt.Sprintf(`DELETE FROM %s WHERE id=%s`, s.t("newsletters"), s.p(1))), id)
 	return err
+}
+
+// DeleteNewsletterFrom is DeleteNewsletter for a newsletter that still has the
+// status from. It reports whether it had.
+func (s *SQLStore) DeleteNewsletterFrom(ctx context.Context, id int64, from models.NewsletterStatus) (bool, error) {
+	res, err := s.db.ExecContext(ctx, sqldialect.Rebind(s.db, fmt.Sprintf(`DELETE FROM %s WHERE id=%s AND status=%s`, s.t("newsletters"), s.p(1), s.p(2))), id, from)
+	if err != nil {
+		return false, err
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
 }
 
 func (s *SQLStore) ListScheduledDue(ctx context.Context, now time.Time) ([]*models.Newsletter, error) {
@@ -497,10 +591,54 @@ func (s *SQLStore) DeleteTemplate(ctx context.Context, id int64) error {
 	return err
 }
 
-func (s *SQLStore) InsertDelivery(ctx context.Context, d *models.NewsletterDelivery) error {
+// startSending saves the newsletter as edited, moves it to sending and creates
+// its deliveries, in one transaction. It reports false and changes nothing when
+// the newsletter is no longer as in current, or has started already.
+func (s *SQLStore) startSending(ctx context.Context, current, edited *models.Newsletter, deliveries []*models.NewsletterDelivery) (bool, error) {
+	if current.Status != models.NewsletterDraft && current.Status != models.NewsletterScheduled {
+		return false, nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// First the update, which locks the row, and then the comparison.
+	q := fmt.Sprintf(`UPDATE %s SET status=%s, sent_at=NULL, summary_total=%s WHERE id=%s AND status=%s`,
+		s.t("newsletters"), s.p(1), s.p(2), s.p(3), s.p(4))
+	res, err := tx.ExecContext(ctx, sqldialect.Rebind(s.db, q), models.NewsletterSending, len(deliveries), current.ID, current.Status)
+	if err != nil {
+		return false, err
+	}
+	if rows, err := res.RowsAffected(); err != nil || rows == 0 {
+		return false, err
+	}
+	saved, err := scanNewsletter(tx.QueryRowContext(ctx, sqldialect.Rebind(s.db, fmt.Sprintf(`SELECT %s FROM %s WHERE id=%s`, newsletterCols, s.t("newsletters"), s.p(1))), current.ID))
+	if err != nil || saved == nil || !sameNewsletter(saved, current) {
+		return false, err
+	}
+	next := *edited
+	next.ID, next.Status = current.ID, models.NewsletterSending
+	if ok, err := s.updateNewsletterFrom(ctx, tx, &next, models.NewsletterSending); err != nil || !ok {
+		return false, err
+	}
+	for _, d := range deliveries {
+		q, args := s.deliveryInsert(d)
+		if _, err := tx.ExecContext(ctx, sqldialect.Rebind(s.db, q), args...); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}
+
+func (s *SQLStore) deliveryInsert(d *models.NewsletterDelivery) (string, []any) {
 	q := fmt.Sprintf(`INSERT INTO %s (newsletter_id, contact_id, email_at_send, status, tracking_token, attempt_count, is_test, created_at)
 		VALUES (%s,%s,%s,%s,%s,%s,%s,CURRENT_TIMESTAMP)`, s.t("newsletter_deliveries"), s.p(1), s.p(2), s.p(3), s.p(4), s.p(5), s.p(6), s.p(7))
-	args := []any{d.NewsletterID, d.ContactID, d.EmailAtSend, d.Status, d.TrackingToken, d.AttemptCount, d.IsTest}
+	return q, []any{d.NewsletterID, d.ContactID, d.EmailAtSend, d.Status, d.TrackingToken, d.AttemptCount, d.IsTest}
+}
+
+func (s *SQLStore) InsertDelivery(ctx context.Context, d *models.NewsletterDelivery) error {
+	q, args := s.deliveryInsert(d)
 	if s.dialect == "postgres" || s.dialect == "postgresql" {
 		return s.db.QueryRowContext(ctx, sqldialect.Rebind(s.db, q+" RETURNING id"), args...).Scan(&d.ID)
 	}

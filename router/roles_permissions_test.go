@@ -590,6 +590,102 @@ func TestRolesPermissionsInternalRepliesNeedTheNotePermission(t *testing.T) {
 	}
 }
 
+// The permissions follow what the handlers read: JSON whatever the content type,
+// up to the end of its first value, and names in any letter case.
+func TestRolesPermissionsReadTheBodyAsTheHandlersDo(t *testing.T) {
+	const jsonType, formType = "application/json", "application/x-www-form-urlencoded"
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			owners := &tokenOwners{roles: map[models.UserID]*handlers.APITokenOwner{uiAgent: {IsAgent: true, IsAdmin: true}}}
+			f := newRolesFixture(t, rolesOn(true), func(cfg *escalated.Config) {
+				cfg.APITokensEnabled = true
+				cfg.APITokenOwner = owners.lookup
+			})
+			h := f.mounts()[name]
+			token := issue(t, h, `{"name":"CLI","user_id":900,"abilities":["*"]}`)
+			id := itoa(f.ticket.ID)
+			ticket, replies, bulk := "/api/tickets/"+id, "/api/tickets/"+id+"/replies", "/admin/tickets/bulk"
+			pageReplies := "/agent/tickets/" + id + "/replies"
+
+			do := func(user models.UserID, method, path, contentType, body string) int {
+				r := httptest.NewRequest(method, "/escalated"+path, strings.NewReader(body))
+				r.Header.Set("Content-Type", contentType)
+				if strings.HasPrefix(path, "/api/") {
+					r.Header.Set("Authorization", "Bearer "+token)
+				} else {
+					r.Header.Set(headerUser, string(user))
+					r.Header.Set(headerRole, "admin")
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, r)
+				return rec.Code
+			}
+			staff := []string{"ticket.view", "ticket.edit", "reply.create"}
+			for _, c := range []struct {
+				what, method, path, contentType, body, permission string
+				// handled is false when the handler itself does not take the body.
+				handled bool
+			}{
+				{"single, form type", "PATCH", ticket, formType, `{"status":"closed"}`, "ticket.close", true},
+				{"single, trailing data", "PATCH", ticket, jsonType, `{"status":"closed"} {"status":"open"} x`, "ticket.close", true},
+				{"single, repeated", "PATCH", ticket, jsonType, `{"status":"open","status":"closed"}`, "ticket.close", true},
+				{"single, letter case", "PATCH", ticket, jsonType, `{"Status":"closed"}`, "ticket.close", true},
+				{"bulk", "POST", bulk, jsonType, `{"ticket_ids":[` + id + `],"action":"status","value":"closed"}`, "ticket.close", true},
+				{"bulk, form type", "POST", bulk, formType, `{"ticket_ids":[` + id + `],"action":"status","value":"closed"}`, "ticket.close", false},
+				{"bulk, letter case", "POST", bulk, jsonType, `{"ticket_ids":[` + id + `],"Action":"status","Value":"closed"}`, "ticket.close", false},
+				{"bulk, JSON and form", "POST", bulk, formType, `{"action":"priority","x":"&ticket_ids=` + id + `&action=assign&value=900&"}`, "ticket.assign", true},
+				{"internal, form type", "POST", replies, formType, `{"body":"x","is_internal":true}`, "reply.create_internal", true},
+				{"internal, letter case", "POST", replies, jsonType, `{"body":"x","Is_Internal":true}`, "reply.create_internal", true},
+				{"internal, both", "POST", replies, formType, `{"Body":"x","IS_INTERNAL":true}`, "reply.create_internal", true},
+			} {
+				f.customRole(t, uiAgent, staff...)
+				if code := do(uiAgent, c.method, c.path, c.contentType, c.body); code != http.StatusForbidden {
+					t.Errorf("%s without %s: %d, want 403", c.what, c.permission, code)
+				}
+				f.customRole(t, uiAgent, append(staff[:len(staff):len(staff)], c.permission)...)
+				code := do(uiAgent, c.method, c.path, c.contentType, c.body)
+				if code == http.StatusForbidden || c.handled && code >= 400 {
+					t.Errorf("%s with %s: %d", c.what, c.permission, code)
+				}
+			}
+
+			// Internal notes alone: no way to a public reply.
+			f.customRole(t, uiAgent, "ticket.view", "reply.create_internal")
+			if code := do(uiAgent, "POST", replies, jsonType, `{"body":"x","Is_Internal":true}`); code >= 400 {
+				t.Errorf("internal reply with only its permission: %d", code)
+			}
+			for path, body := range map[string]string{
+				replies:                           `{"body":"x","is_internal_note":true}`,
+				pageReplies:                       `{"body":"x","Is_Internal":true}`,
+				"/agent/tickets/" + id + "/reply": `{"body":"x","is_internal":true}`,
+			} {
+				if code := do(uiAgent, "POST", path, jsonType, body); code != http.StatusForbidden {
+					t.Errorf("public reply at %s without reply.create: %d, want 403", path, code)
+				}
+			}
+		})
+	}
+}
+
+// A form that a host middleware has parsed already is read too.
+func TestRolesPermissionsReadAParsedForm(t *testing.T) {
+	f := newRolesFixture(t, rolesOn(true))
+	h := f.mounts()["chi"]
+	f.customRole(t, staffNoRole, "ticket.view", "ticket.edit")
+	r := httptest.NewRequest(http.MethodPost, "/escalated/agent/tickets/"+f.ticket.Reference+"/status", strings.NewReader("status=closed"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set(headerUser, staffNoRole)
+	r.Header.Set(headerRole, "agent")
+	if err := r.ParseForm(); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("closing without ticket.close: %d, want 403", rec.Code)
+	}
+}
+
 func TestRolesPermissionsChecksTheAPITokenOwner(t *testing.T) {
 	for _, name := range []string{"chi", "stdlib"} {
 		t.Run(name, func(t *testing.T) {

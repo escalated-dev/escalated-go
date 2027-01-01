@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"mime"
@@ -122,61 +123,182 @@ func (e *Enforcer) required(r *http.Request, path string) ([]string, bool, error
 	}
 	switch {
 	case bulk:
-		action := first(in, "action")
-		required = append(required, BulkActions[action]...)
-		if action == "status" {
-			required = append(required, e.closing(r.Context(), in, "value")...)
+		seen := map[string]bool{}
+		for _, action := range in.values("action") {
+			action = strings.TrimSpace(action)
+			if seen[action] {
+				continue
+			}
+			seen[action] = true
+			required = append(required, BulkActions[action]...)
+			if action == "status" {
+				required = append(required, e.closing(r.Context(), in, "value")...)
+			}
 		}
 	case replies:
-		if truthy(first(in, "is_internal")) || truthy(first(in, "is_internal_note")) {
-			required = []string{"reply.create_internal"}
-		}
+		required = replyPermissions(in, route)
 	default:
 		required = append(required, e.closing(r.Context(), in, "status")...)
 	}
 	return dedupe(required), true, nil
 }
 
-func (e *Enforcer) closing(ctx context.Context, in map[string][]any, key string) []string {
-	values := in[key]
-	if len(values) == 0 {
-		values = in[key+"[]"]
-	}
-	if len(values) == 0 || values[0] == nil || values[0] == "" {
-		return nil
-	}
-	value := values[0]
-	if s, isString := value.(string); isString {
-		value = strings.TrimSpace(s)
-		if n, err := strconv.Atoi(s); err == nil {
-			value = float64(n)
+// replyPermissions is reply.create_internal when any value asks for an internal
+// reply, and reply.create unless the route's handler makes it one.
+func replyPermissions(in *input, route string) []string {
+	var asked, mixed bool
+	for _, name := range []string{"is_internal", "is_internal_note"} {
+		var yes, no bool
+		for _, v := range in.values(name) {
+			if truthy(v) {
+				yes = true
+			} else {
+				no = true
+			}
 		}
+		asked, mixed = asked || yes, mixed || yes && no
 	}
-	if e.Status != nil {
-		if status, ok := e.Status(ctx, value); ok && ClosingStatuses[status] {
-			return []string{"ticket.close"}
+	var internal bool
+	switch api, reply := strings.HasPrefix(route, "/api/"), strings.HasSuffix(route, "/reply"); {
+	case api && reply:
+		var body map[string]any
+		_ = json.Unmarshal(in.json, &body)
+		internal, _ = body["is_internal_note"].(bool)
+	case api:
+		var body struct {
+			IsInternal bool `json:"is_internal"`
 		}
-		return nil
+		_ = json.Unmarshal(in.json, &body)
+		internal = body.IsInternal
+	case reply:
+		// Always public; an internal one goes to /note.
+	default:
+		internal = truthy(in.page("is_internal")) || truthy(in.page("is_internal_note"))
 	}
-	switch v := value.(type) {
-	case string:
-		if v == "resolved" || v == "closed" || v == "reopened" {
-			return []string{"ticket.close"}
+	var required []string
+	if !internal || mixed {
+		required = append(required, "reply.create")
+	}
+	if internal || asked {
+		required = append(required, "reply.create_internal")
+	}
+	return required
+}
+
+// closing is ticket.close when any value of the field is a status that needs it.
+func (e *Enforcer) closing(ctx context.Context, in *input, key string) []string {
+	seen := map[string]bool{}
+	for _, value := range in.values(key) {
+		value = strings.TrimSpace(value)
+		if seen[value] {
+			continue
 		}
-	case float64:
-		if ClosingStatuses[int(v)] {
+		seen[value] = true
+		if e.Status != nil {
+			if status, ok := e.Status(ctx, value); ok && ClosingStatuses[status] {
+				return []string{"ticket.close"}
+			}
+			continue
+		}
+		n, err := strconv.Atoi(value)
+		if value == "resolved" || value == "closed" || value == "reopened" || err == nil && ClosingStatuses[n] {
 			return []string{"ticket.close"}
 		}
 	}
 	return nil
 }
 
-// peekInput reads the request's fields (JSON, urlencoded or multipart) and
-// puts the body back for the handler.
-func peekInput(r *http.Request) (map[string][]any, error) {
-	out := map[string][]any{}
+// input is what the handlers may read from a request. Some decode JSON whatever
+// the content type, some read a form when the content type says so.
+type input struct {
+	json   json.RawMessage // the first JSON value, when it is an object
+	fields []field         // of the JSON object, repeated names included
+	form   url.Values
+	isForm bool
+}
+
+type field struct {
+	name  string
+	value any
+}
+
+// values are all values given for the field, in the JSON and in the form. As
+// encoding/json does for structs, it ignores letter case.
+func (in *input) values(name string) []string {
+	var out []string
+	match := func(k string) bool { return strings.EqualFold(strings.TrimSuffix(k, "[]"), name) }
+	for _, f := range in.fields {
+		if match(f.name) {
+			out = append(out, texts(f.value)...)
+		}
+	}
+	for k, vs := range in.form {
+		if match(k) {
+			out = append(out, vs...)
+		}
+	}
+	return out
+}
+
+// page is the field as the pages' handlers read it (handlers.readInput).
+func (in *input) page(name string) string {
+	if in.isForm {
+		return in.form.Get(name)
+	}
+	value := ""
+	for _, f := range in.fields {
+		if f.name == name {
+			value = ""
+			if v := texts(f.value); len(v) > 0 {
+				value = v[0]
+			}
+		}
+	}
+	return value
+}
+
+// texts are the values as text; a list has one for each item.
+func texts(v any) []string {
+	switch val := v.(type) {
+	case nil:
+		return []string{""}
+	case string:
+		return []string{val}
+	case bool:
+		return []string{strconv.FormatBool(val)}
+	case json.Number:
+		if f, err := val.Float64(); err == nil {
+			return []string{strconv.FormatFloat(f, 'f', -1, 64)}
+		}
+		return []string{val.String()}
+	case []any:
+		var out []string
+		for _, item := range val {
+			out = append(out, texts(item)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// peekInput reads the request's fields and puts the body back for the handler.
+// It fails only for a body that no handler of the route could read.
+func peekInput(r *http.Request) (*input, error) {
+	in := &input{form: url.Values{}}
+	// The host may have parsed the form already.
+	add := func(values url.Values) {
+		for k, vs := range values {
+			in.form[k] = append(in.form[k], vs...)
+		}
+	}
+	add(r.PostForm)
+	if r.MultipartForm != nil {
+		add(r.MultipartForm.Value)
+	}
+	ct, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	in.isForm = ct == "application/x-www-form-urlencoded" || ct == "multipart/form-data"
 	if r.Body == nil || r.Body == http.NoBody {
-		return out, nil
+		return in, nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
 	if err != nil {
@@ -184,67 +306,73 @@ func peekInput(r *http.Request) (map[string][]any, error) {
 	}
 	_ = r.Body.Close()
 	r.Body = io.NopCloser(bytes.NewReader(raw))
-	ct, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+
+	jsonErr := in.readJSON(raw)
+	var formErr error
 	switch ct {
 	case "application/x-www-form-urlencoded":
-		values, err := url.ParseQuery(string(raw))
-		if err != nil {
-			return nil, err
-		}
-		return fromValues(values), nil
+		var values url.Values
+		values, formErr = url.ParseQuery(string(raw))
+		add(values)
 	case "multipart/form-data":
+		if r.MultipartForm != nil {
+			break
+		}
 		clone := r.Clone(r.Context())
 		clone.Body = io.NopCloser(bytes.NewReader(raw))
-		clone.Header = r.Header.Clone()
-		if err := clone.ParseMultipartForm(32 << 20); err != nil {
-			return nil, err
-		}
-		_ = params
-		return fromValues(clone.MultipartForm.Value), nil
-	}
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return out, nil
-	}
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return nil, err
-	}
-	for k, v := range body {
-		if list, isList := v.([]any); isList {
-			out[k] = list
-		} else {
-			out[k] = []any{v}
+		if formErr = clone.ParseMultipartForm(32 << 20); clone.MultipartForm != nil {
+			add(clone.MultipartForm.Value)
+			_ = clone.MultipartForm.RemoveAll()
 		}
 	}
-	return out, nil
+	if in.isForm && in.json == nil {
+		return in, formErr
+	}
+	if in.json == nil {
+		return in, jsonErr
+	}
+	return in, nil
 }
 
-func fromValues(values map[string][]string) map[string][]any {
-	out := map[string][]any{}
-	for k, vs := range values {
-		for _, v := range vs {
-			out[k] = append(out[k], v)
+// readJSON reads the first JSON value, as a json.Decoder does: what follows it
+// does not count.
+func (in *input) readJSON(raw []byte) error {
+	var first json.RawMessage
+	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&first); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil // no body
 		}
+		return err
 	}
-	return out
-}
-
-func first(in map[string][]any, key string) string {
-	if v := in[key]; len(v) > 0 {
-		switch val := v[0].(type) {
-		case string:
-			return strings.TrimSpace(val)
-		case bool:
-			return strconv.FormatBool(val)
-		case float64:
-			return strconv.FormatFloat(val, 'f', -1, 64)
+	if string(first) == "null" {
+		return nil
+	}
+	if first[0] != '{' {
+		return errors.New("the body is not a JSON object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(first))
+	dec.UseNumber()
+	if _, err := dec.Token(); err != nil {
+		return err
+	}
+	for dec.More() {
+		name, err := dec.Token()
+		if err != nil {
+			return err
 		}
+		f := field{}
+		f.name, _ = name.(string)
+		if err := dec.Decode(&f.value); err != nil {
+			return err
+		}
+		in.fields = append(in.fields, f)
 	}
-	return ""
+	in.json = first
+	return nil
 }
 
 func truthy(v string) bool {
-	switch strings.ToLower(v) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "1", "true", "on", "yes":
 		return true
 	}

@@ -9,7 +9,7 @@ import (
 
 func TestBroadcaster_SubscribeAndPublish(t *testing.T) {
 	cfg := BroadcastConfig{Enabled: true, BufferSize: 10, MaxSubscribers: 100}
-	b := NewBroadcaster(cfg, nil)
+	b := NewBroadcaster(cfg, func(_, _ string) bool { return true })
 
 	sub, err := b.Subscribe("user-1", []string{"ticket.1", "agents"})
 	if err != nil {
@@ -203,5 +203,34 @@ func TestBroadcaster_PublishDropsWhenBufferFull(t *testing.T) {
 	delivered, _ := b.Publish("test", "evt2", nil)
 	if delivered != 0 {
 		t.Errorf("expected 0 delivered (buffer full), got %d", delivered)
+	}
+}
+
+// Without an authFunc nobody may listen to tickets, chats, agents or another
+// user; their own channel and the host's own channels stay open.
+func TestBroadcaster_WithoutAuthFuncKeepsPrivateChannelsClosed(t *testing.T) {
+	b := NewBroadcaster(BroadcastConfig{Enabled: true, BufferSize: 10}, nil)
+	private := []string{TicketChannel(1), AgentChannel(), "agent", "agent.5", "chat.3", ChatChannel(3), UserChannel("2")}
+	open := []string{UserChannel("1"), "announcements", "chatbot", "ticketing-updates", "agency.news"}
+
+	sub, err := b.Subscribe("user-1", append(append([]string{}, private...), open...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range private {
+		if sub.Channels[ch] {
+			t.Errorf("subscribed to %s", ch)
+		}
+		if err := b.AddChannel("user-1", ch); err == nil {
+			t.Errorf("added %s", ch)
+		}
+	}
+	for _, ch := range open {
+		if !sub.Channels[ch] {
+			t.Errorf("not subscribed to %s", ch)
+		}
+	}
+	if n, err := b.Publish(UserChannel("1"), "notification.created", nil); err != nil || n != 1 {
+		t.Errorf("own channel: %d %v", n, err)
 	}
 }

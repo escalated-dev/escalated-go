@@ -445,12 +445,18 @@ func (i *testIdP) response(t *testing.T, o samlOpts) string {
 }
 
 // samlLogin starts a sign-in and returns the AuthnRequest ID the IdP must
-// answer.
-func samlLogin(t *testing.T, h http.Handler) string {
+// answer. The cookies the browser got are added to jar.
+func samlLogin(t *testing.T, h http.Handler, jar *[]*http.Cookie) string {
 	t.Helper()
 	rec := get(h, "/escalated/sso/login")
 	if rec.Code != http.StatusFound {
 		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.SameSite != http.SameSiteLaxMode || !c.HttpOnly {
+			t.Errorf("sign-in cookie %v", c)
+		}
+		*jar = append(*jar, c)
 	}
 	loc, err := url.Parse(rec.Header().Get("Location"))
 	if err != nil || !strings.HasPrefix(loc.String(), idpSSO+"?") {
@@ -481,8 +487,10 @@ func TestSSOSAML(t *testing.T) {
 			h := f.mounts()[name]
 			idp, other := newTestIdP(t), newTestIdP(t)
 			f.setSettings(t, map[string]string{"sso_provider": "saml", "sso_entity_id": idpEntity, "sso_login_url": idpSSO})
+			var jar []*http.Cookie
 			acs := func(response string) *httptest.ResponseRecorder {
-				return postForm(h, "/escalated/sso/saml/acs", url.Values{"SAMLResponse": {response}})
+				rec := postForm(h, "/escalated/sso/saml/acs", url.Values{"SAMLResponse": {response}})
+				return completeSAML(h, rec, jar...)
 			}
 
 			// No certificate configured: every response is refused.
@@ -499,12 +507,12 @@ func TestSSOSAML(t *testing.T) {
 			}
 
 			// A correctly signed response for the pending request signs in.
-			id := samlLogin(t, h)
+			id := samlLogin(t, h, &jar)
 			ok := idp.defaults(id)
 			wantSignedIn(t, acs(idp.response(t, ok)), host, uiAgent, "valid response")
 
 			// Clocks may differ a little, either way.
-			early, late := idp.defaults(samlLogin(t, h)), idp.defaults(samlLogin(t, h))
+			early, late := idp.defaults(samlLogin(t, h, &jar)), idp.defaults(samlLogin(t, h, &jar))
 			early.notBefore = time.Now().Add(30 * time.Second)
 			early.subjectNotBefore = early.notBefore
 			wantSignedIn(t, acs(idp.response(t, early)), host, uiAgent, "IdP clock ahead")
@@ -532,7 +540,7 @@ func TestSSOSAML(t *testing.T) {
 				"same assertion a second time": func(o *samlOpts) { o.assertionID = ok.assertionID },
 			}
 			for what, change := range refusals {
-				o := idp.defaults(samlLogin(t, h))
+				o := idp.defaults(samlLogin(t, h, &jar))
 				change(&o)
 				if what == "unknown InResponseTo" || what == "missing InResponseTo" {
 					// The pending request is left unanswered.
@@ -544,10 +552,60 @@ func TestSSOSAML(t *testing.T) {
 			}
 
 			// A response answering a request is consumed with it.
-			id = samlLogin(t, h)
+			id = samlLogin(t, h, &jar)
 			first := idp.response(t, idp.defaults(id))
 			wantSignedIn(t, acs(first), host, uiAgent, "fresh request")
 			wantRefused(t, acs(first), host, "the same response again")
+		})
+	}
+}
+
+// completeSAML follows the ACS to /sso/complete with the browser's cookies.
+func completeSAML(h http.Handler, rec *httptest.ResponseRecorder, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	to := rec.Header().Get("Location")
+	if !strings.HasPrefix(to, "/escalated/sso/complete?") {
+		return rec
+	}
+	return get(h, to, cookies...)
+}
+
+// A SAML sign-in finishes only in the browser that started it, once.
+func TestSSOSAMLFinishesInTheBrowserThatStartedIt(t *testing.T) {
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			f, host := newSSOFixture(t, true)
+			h := f.mounts()[name]
+			idp := newTestIdP(t)
+			f.setSettings(t, map[string]string{"sso_provider": "saml", "sso_entity_id": idpEntity, "sso_login_url": idpSSO, "sso_certificate": idp.certPEM()})
+
+			var jar, others []*http.Cookie
+			response := idp.response(t, idp.defaults(samlLogin(t, h, &jar)))
+			samlLogin(t, h, &others)
+
+			rec := postForm(h, "/escalated/sso/saml/acs", url.Values{"SAMLResponse": {response}})
+			to := rec.Header().Get("Location")
+			if rec.Code != http.StatusSeeOther || !strings.HasPrefix(to, "/escalated/sso/complete?token=") || len(host.signedIn) != 0 {
+				t.Fatalf("ACS: %d %q, signed in %v", rec.Code, to, host.signedIn)
+			}
+			if link, err := url.Parse(to); err != nil || len(link.Query()) != 1 || strings.Contains(link.Query().Get("token"), "@") {
+				t.Errorf("the link carries more than a sealed token: %s", to)
+			}
+			wantRefused(t, get(h, to), host, "a browser that started nothing")
+			wantRefused(t, get(h, to, others...), host, "a browser that started another sign-in")
+			wantRefused(t, get(h, "/escalated/sso/complete?token=nope", jar...), host, "a link that is not ours")
+			wantRefused(t, get(h, "/escalated/sso/complete", jar...), host, "no token")
+			done := get(h, to, jar...)
+			wantSignedIn(t, done, host, uiAgent, "the browser that started it")
+			if c := done.Result().Cookies(); len(c) != 1 || c[0].Name != jar[0].Name || c[0].MaxAge >= 0 {
+				t.Errorf("the sign-in's cookie is not cleared: %v", c)
+			}
+			wantRefused(t, get(h, to, jar...), host, "the same link again")
+
+			// The link is for SAML only.
+			f.setSettings(t, map[string]string{"sso_provider": "jwt"})
+			if rec := get(h, to, jar...); rec.Code != http.StatusNotFound {
+				t.Errorf("with another provider: %d", rec.Code)
+			}
 		})
 	}
 }

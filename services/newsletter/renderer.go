@@ -8,7 +8,10 @@ package newsletter
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"net/url"
@@ -33,6 +36,10 @@ type Config struct {
 	AutoPauseBounceRate float64
 	AutoPauseThreshold  int
 	EnableNewsletters   bool
+	// LinkKey returns the key click-tracking links are signed with
+	// (SQLStore.LinkKey). Without one the links are not signed, and a click
+	// is only followed when the newsletter contains its link.
+	LinkKey func() []byte
 }
 
 // Brand fields are rendered into themes via template variables.
@@ -65,8 +72,63 @@ func NewRenderer(cfg Config) *Renderer {
 	return &Renderer{cfg: cfg}
 }
 
-// Render builds the final HTML for one delivery row.
+// Render builds the final HTML for one delivery row. Previews and test mails,
+// whose delivery is not stored (no ID), get direct links.
 func (r *Renderer) Render(d *models.NewsletterDelivery, n *models.Newsletter, c *models.Contact, tpl *models.NewsletterTemplate) (string, error) {
+	return r.render(d, n, c, tpl, d.ID != 0)
+}
+
+// RenderForBrowser builds the "view in browser" page. Its links are direct:
+// it shows the newsletter as it is now, and only links that were mailed are
+// signed.
+func (r *Renderer) RenderForBrowser(d *models.NewsletterDelivery, n *models.Newsletter, c *models.Contact, tpl *models.NewsletterTemplate) (string, error) {
+	return r.render(d, n, c, tpl, false)
+}
+
+func (r *Renderer) render(d *models.NewsletterDelivery, n *models.Newsletter, c *models.Contact, tpl *models.NewsletterTemplate, track bool) (string, error) {
+	themed, err := r.renderUntracked(d, n, c, tpl)
+	if err != nil || !r.cfg.TrackingEnabled {
+		return themed, err
+	}
+	return r.injectPixel(r.rewriteLinks(themed, d, track), d), nil
+}
+
+// ClickSigned reports whether a click-tracking link to target was signed for
+// this delivery token.
+func (r *Renderer) ClickSigned(token, target, signature string) bool {
+	want := r.clickSignature(token, target)
+	return want != "" && hmac.Equal([]byte(want), []byte(signature))
+}
+
+// HasLink reports whether the mail for the delivery links to target. It
+// answers for links mailed before they were signed.
+func (r *Renderer) HasLink(d *models.NewsletterDelivery, n *models.Newsletter, c *models.Contact, tpl *models.NewsletterTemplate, target string) bool {
+	themed, err := r.renderUntracked(d, n, c, tpl)
+	if err != nil {
+		return false
+	}
+	for _, m := range anchorRE.FindAllStringSubmatch(themed, -1) {
+		if m[2] == target || m[3] == target {
+			return target != ""
+		}
+	}
+	return false
+}
+
+func (r *Renderer) clickSignature(token, target string) string {
+	if r.cfg.LinkKey == nil {
+		return ""
+	}
+	key := r.cfg.LinkKey()
+	if len(key) == 0 {
+		return ""
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("newsletter-click|" + token + "|" + target))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+func (r *Renderer) renderUntracked(d *models.NewsletterDelivery, n *models.Newsletter, c *models.Contact, tpl *models.NewsletterTemplate) (string, error) {
 	bodyMD := strDeref(n.BodyMarkdown)
 	if bodyMD == "" && tpl != nil {
 		bodyMD = tpl.BodyMarkdown
@@ -82,21 +144,13 @@ func (r *Renderer) Render(d *models.NewsletterDelivery, n *models.Newsletter, c 
 	body := r.markdownToHTML(bodyMD)
 	body = r.resolveMergeFields(body, c, d)
 
-	themed, err := r.renderTheme(themeSlug, map[string]any{
+	return r.renderTheme(themeSlug, map[string]any{
 		"Subject":          n.Subject,
 		"Body":             template.HTML(body),
 		"UnsubscribeURL":   r.UnsubscribeURL(d),
 		"ViewInBrowserURL": r.ViewInBrowserURL(d),
 		"Brand":            r.cfg.Brand,
 	})
-	if err != nil {
-		return "", err
-	}
-
-	if !r.cfg.TrackingEnabled {
-		return themed, nil
-	}
-	return r.injectPixel(r.rewriteLinks(themed, d), d), nil
 }
 
 // UnsubscribeURL returns the absolute one-click unsubscribe URL.
@@ -140,6 +194,10 @@ func (r *Renderer) resolvePath(path string, c *models.Contact, d *models.Newslet
 		}
 		return name
 	case path == "contact.email":
+		// The address it was mailed to, which the contact may have changed since.
+		if d.ID != 0 && d.EmailAtSend != "" {
+			return d.EmailAtSend
+		}
 		return c.Email
 	case path == "unsubscribe_url":
 		return r.UnsubscribeURL(d)
@@ -173,7 +231,7 @@ func (r *Renderer) renderTheme(slug string, data map[string]any) (string, error)
 	return buf.String(), nil
 }
 
-func (r *Renderer) rewriteLinks(html string, d *models.NewsletterDelivery) string {
+func (r *Renderer) rewriteLinks(html string, d *models.NewsletterDelivery, track bool) string {
 	unsub := r.UnsubscribeURL(d)
 	view := r.ViewInBrowserURL(d)
 	return anchorRE.ReplaceAllStringFunc(html, func(match string) string {
@@ -205,8 +263,14 @@ func (r *Renderer) rewriteLinks(html string, d *models.NewsletterDelivery) strin
 		if strings.HasPrefix(href, unsub) || strings.HasPrefix(href, view) {
 			return match
 		}
+		if !track {
+			return match
+		}
 		encoded := base64.RawURLEncoding.EncodeToString([]byte(href))
 		tracked := strings.TrimRight(r.cfg.BaseURL, "/") + "/escalated/n/c/" + d.TrackingToken + "?u=" + encoded
+		if signature := r.clickSignature(d.TrackingToken, href); signature != "" {
+			tracked += "&amp;s=" + signature
+		}
 		return fmt.Sprintf("%s%s%s%s", prefix, quote, tracked, quote)
 	})
 }

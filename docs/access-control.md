@@ -237,6 +237,7 @@ stored secret), and the read-only `endpoints` to give the IdP. With
 | `GET /sso/login` | `escalated.sso.login` | Start sign-in with the chosen provider |
 | `GET /sso/saml/metadata` | `escalated.sso.saml.metadata` | SP metadata XML; its URL is the default SP entity ID |
 | `POST /sso/saml/acs` | `escalated.sso.saml.acs` | SAML assertion consumer (HTTP-POST) |
+| `GET /sso/complete` | `escalated.sso.complete` | Finish a SAML sign-in in the browser that started it |
 | `GET /sso/oauth/callback` | `escalated.sso.oauth.callback` | OAuth 2 / OIDC redirect URI |
 | `GET\|POST /sso/jwt/callback` | `escalated.sso.jwt.callback` | JWT hand-off (`jwt` parameter) |
 
@@ -257,7 +258,12 @@ same `403 Single sign-on failed.` and the reason goes to the log.
   in the last 10 minutes, consumed on use (stored server-side, in
   `escalated_sso_message_ids`), unless `AllowIdPInitiated` lets an
   unsolicited response through; and the assertion `ID` was not accepted
-  before.
+  before. The user is signed in only in the browser that opened `/sso/login`:
+  the IdP's cross-site POST does not carry a SameSite=Lax cookie, so the ACS
+  redirects to `/sso/complete` with the checked identity, sealed and valid for
+  two minutes, and that page looks for the cookie `/sso/login` set. People must
+  start on the host name of the base URL, or the cookie is not sent back.
+  Unsolicited responses answer no request, so they are not tied to a browser.
 - **OAuth 2 / OIDC** ([`golang.org/x/oauth2`](https://pkg.go.dev/golang.org/x/oauth2)).
   Authorization code with PKCE (`S256`) and a single-use `state`, both kept
   in a sealed, HttpOnly, SameSite=Lax cookie scoped to `/sso` for 10 minutes

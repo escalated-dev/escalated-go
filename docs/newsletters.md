@@ -40,6 +40,16 @@ The package ships:
 
 Follow-up PR will add the Store interfaces for newsletters (postgres + sqlite) and the planner/dispatcher/tracker services that consume them.
 
+## Click tracking
+
+Links in sent mail go through `/n/c/{token}` and are signed with a key kept in
+the settings table (`newsletter.link_key`, made on first use). An unsigned link,
+from mail sent by an older version, still redirects when the newsletter contains
+that address and its template has not changed since; any other address gets a
+short "not valid" page. If you build your own `newsletter.Renderer`, pass
+`Config.LinkKey: store.LinkKey`; without it links are unsigned and follow the
+same rule. Previews, test mails and the browser page link directly.
+
 ## Sending
 
 With `Config.EnableNewsletters` on and a `Config.NewsletterMailer`, call

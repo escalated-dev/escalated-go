@@ -10,6 +10,7 @@ import (
 
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/store"
+	"github.com/escalated-dev/escalated-go/ticketaccess"
 )
 
 // ChatSessionService handles live chat session lifecycle operations.
@@ -185,8 +186,17 @@ func (cs *ChatSessionService) TransferSession(ctx context.Context, session *mode
 		return fmt.Errorf("transfer needs an agent or a department")
 	}
 	if toAgentID != nil {
-		if access := store.AccessFor(cs.store); access != nil && !access.CanViewUser(ctx, *toAgentID, session.TicketID, true) {
-			return ErrChatAgentCannotAccess
+		if access := store.AccessFor(cs.store); access != nil {
+			// With a department too, what counts is the ticket once it is there.
+			allowed := false
+			if toDepartmentID != nil {
+				allowed = access.CanViewUserIn(ctx, *toAgentID, session.TicketID, *toDepartmentID, true)
+			} else {
+				allowed = access.CanViewUser(ctx, *toAgentID, session.TicketID, true)
+			}
+			if !allowed {
+				return ErrChatAgentCannotAccess
+			}
 		}
 	}
 
@@ -214,11 +224,20 @@ func (cs *ChatSessionService) TransferSession(ctx context.Context, session *mode
 		}
 	}
 
-	if err := cs.store.UpdateChatSession(ctx, session); err != nil {
-		return fmt.Errorf("updating chat session: %w", err)
-	}
-	if err := cs.store.UpdateTicket(ctx, t); err != nil {
-		return fmt.Errorf("updating chat ticket: %w", err)
+	// Both or neither, with a store that can; the built-in ones do.
+	if both, ok := cs.store.(interface {
+		UpdateChatSessionAndTicket(context.Context, *models.ChatSession, *models.Ticket) error
+	}); ok {
+		if err := both.UpdateChatSessionAndTicket(ctx, session, t); err != nil {
+			return fmt.Errorf("updating chat session and ticket: %w", err)
+		}
+	} else {
+		if err := cs.store.UpdateChatSession(ctx, session); err != nil {
+			return fmt.Errorf("updating chat session: %w", err)
+		}
+		if err := cs.store.UpdateTicket(ctx, t); err != nil {
+			return fmt.Errorf("updating chat ticket: %w", err)
+		}
 	}
 
 	var to []string
@@ -232,7 +251,9 @@ func (cs *ChatSessionService) TransferSession(ctx context.Context, session *mode
 		}
 		to = append(to, name)
 	}
-	_ = cs.store.CreateReply(ctx, &models.Reply{
+	// Part of the transfer, also when who made it cannot open the ticket in its
+	// new department.
+	_ = cs.store.CreateReply(ticketaccess.WithoutVisibility(ctx), &models.Reply{
 		TicketID:   session.TicketID,
 		Body:       "Chat transferred to " + strings.Join(to, " in ") + ".",
 		IsInternal: true,

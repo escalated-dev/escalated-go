@@ -325,3 +325,34 @@ func TestNewLocalFileStorage_CreatesMissingRoot(t *testing.T) {
 		t.Errorf("root not created as directory")
 	}
 }
+
+func TestLocalFileStorage_Delete(t *testing.T) {
+	storage, err := NewLocalFileStorage(filepath.Join(t.TempDir(), "files"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := storage.Put(context.Background(), "a.txt", strings.NewReader("x"), "text/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(filepath.Dir(storage.Root), "outside.txt")
+	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{outside, filepath.Join(storage.Root, "..", "outside.txt"), storage.Root} {
+		if err := storage.Delete(context.Background(), p); !errors.Is(err, errors.ErrUnsupported) {
+			t.Errorf("delete %s: %v", p, err)
+		}
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("a file outside the storage was deleted: %v", err)
+	}
+	for range 2 { // the second time it is gone already
+		if err := storage.Delete(context.Background(), path); err != nil {
+			t.Errorf("delete: %v", err)
+		}
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the file is still there: %v", err)
+	}
+}

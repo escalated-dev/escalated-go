@@ -189,3 +189,245 @@ func TestSegmentResolverAllowlistsRules(t *testing.T) {
 		t.Fatalf("want one safe match, got %d", count)
 	}
 }
+
+// A database that does not answer delays sending and clicks only briefly.
+func TestLinkKeyGivesUpOnAStalledDatabase(t *testing.T) {
+	db, store, _ := newsletterTestDB(t)
+	defer db.Close()
+	defer func(timeout, retry time.Duration) { linkKeyTimeout, linkKeyRetry = timeout, retry }(linkKeyTimeout, linkKeyRetry)
+	linkKeyTimeout, linkKeyRetry = 50*time.Millisecond, time.Hour
+	db.SetMaxOpenConns(1)
+	busy, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan []byte, 1)
+	go func() { got <- store.LinkKey() }()
+	select {
+	case key := <-got:
+		if key != nil {
+			t.Errorf("a key without a database: %q", key)
+		}
+	case <-time.After(10 * time.Second):
+		_ = busy.Close()
+		t.Fatal("LinkKey waits for the database without end")
+	}
+	_ = busy.Close()
+	if store.LinkKey() != nil {
+		t.Error("tried again at once")
+	}
+	store.linkKeyAt = time.Time{}
+	linkKeyTimeout = 10 * time.Second // the database answers now, if slowly
+	if len(store.LinkKey()) != 64 {
+		t.Error("no key once the database answers")
+	}
+}
+
+func TestLinkKeyFillsAnEmptySetting(t *testing.T) {
+	for name, empty := range map[string]any{"empty": "", "null": nil} {
+		t.Run(name, func(t *testing.T) {
+			db, store, _ := newsletterTestDB(t)
+			defer db.Close()
+			ctx := context.Background()
+			if err := store.SetSetting(ctx, "newsletter.link_key", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_settings SET value = ? WHERE key = 'newsletter.link_key'`), empty); err != nil {
+				t.Skipf("the column refuses it: %v", err)
+			}
+			key := string(store.LinkKey())
+			saved, err := store.GetSetting(ctx, "newsletter.link_key")
+			if err != nil || len(key) != 64 || saved != key {
+				t.Errorf("key %q, saved %q, %v", key, saved, err)
+			}
+		})
+	}
+}
+
+// failingPlan is a list whose second contact cannot get a delivery, and a
+// scheduled newsletter for it that is due.
+func failingPlan(t *testing.T, db *sql.DB, store *SQLStore) int64 {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := db.Exec(`CREATE UNIQUE INDEX one_mail ON escalated_newsletter_deliveries (email_at_send)`); err != nil {
+		t.Fatal(err)
+	}
+	list := &models.NewsletterList{Name: "Blocked", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	other := seedNewsletter(t, db, list.ID, "sending")
+	first := seedContact(t, db, "first@example.test", false)
+	blocked := seedContact(t, db, "blocked@example.test", false)
+	for _, id := range []int64{first, blocked} {
+		if err := store.AddMember(ctx, list.ID, id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.InsertDelivery(ctx, &models.NewsletterDelivery{NewsletterID: other, ContactID: blocked, EmailAtSend: "blocked@example.test", Status: models.DeliveryPending, TrackingToken: "waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	nid := seedNewsletter(t, db, list.ID, "scheduled")
+	schedule(t, db, nid, time.Now().Add(-2*time.Hour))
+	return nid
+}
+
+func schedule(t *testing.T, db *sql.DB, id int64, at time.Time) {
+	t.Helper()
+	if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_newsletters SET scheduled_at = ? WHERE id = ?`), at, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newsletterState(t *testing.T, db *sql.DB, store *SQLStore, id int64) (status models.NewsletterStatus, deliveries int) {
+	t.Helper()
+	n, err := store.GetNewsletter(context.Background(), id)
+	if err != nil || n == nil {
+		t.Fatalf("newsletter: %v", err)
+	}
+	if err := db.QueryRow(sqldialect.Rebind(db, `SELECT COUNT(*) FROM escalated_newsletter_deliveries WHERE newsletter_id=?`), id).Scan(&deliveries); err != nil {
+		t.Fatal(err)
+	}
+	return n.Status, deliveries
+}
+
+func TestPlanStartsANewsletterWithAllItsDeliveriesOrNotAtAll(t *testing.T) {
+	db, store, _ := newsletterTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	nid := failingPlan(t, db, store)
+	planner := NewNewsletterPlanner(store, NewContactSegmentResolver(store), NewBounceSuppressionStore(store))
+	n, err := store.GetNewsletter(ctx, nid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := *n
+
+	if err := planner.Plan(ctx, n); err == nil {
+		t.Fatal("no error")
+	}
+	if status, rows := newsletterState(t, db, store, nid); status != models.NewsletterScheduled || rows != 0 {
+		t.Errorf("after an error: %s with %d deliveries", status, rows)
+	}
+	if _, err := db.Exec(`DROP INDEX one_mail`); err != nil {
+		t.Fatal(err)
+	}
+	// Rescheduled or edited since it was read.
+	for _, change := range []string{`scheduled_at = NULL`, `body_markdown = 'New'`, `target_list_id = (SELECT MAX(id) FROM escalated_newsletter_lists)`} {
+		if _, err := db.Exec(`INSERT INTO escalated_newsletter_lists (name, kind) VALUES ('Other', 'static')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(sqldialect.Rebind(db, `UPDATE escalated_newsletters SET `+change+` WHERE id = ?`), nid); err != nil {
+			t.Fatal(err)
+		}
+		if err := planner.Plan(ctx, n); !errors.Is(err, ErrNewsletterChanged) {
+			t.Errorf("%s: %v", change, err)
+		}
+		if status, rows := newsletterState(t, db, store, nid); status != models.NewsletterScheduled || rows != 0 {
+			t.Errorf("%s: %s with %d deliveries", change, status, rows)
+		}
+		if err := store.UpdateNewsletter(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := planner.Plan(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+	// Another process that read it before does not plan it again.
+	if err := planner.Plan(ctx, &stale); !errors.Is(err, ErrNewsletterChanged) {
+		t.Errorf("planned twice: %v", err)
+	}
+	// Nor does the same caller, whatever has become of it.
+	for _, status := range []models.NewsletterStatus{models.NewsletterPaused, models.NewsletterSent, models.NewsletterFailed, models.NewsletterSending} {
+		if err := store.SetNewsletterStatus(ctx, nid, status, nil); err != nil {
+			t.Fatal(err)
+		}
+		n.Status = status
+		if err := planner.Plan(ctx, n); !errors.Is(err, ErrNewsletterChanged) {
+			t.Errorf("planned while %s: %v", status, err)
+		}
+	}
+	if status, rows := newsletterState(t, db, store, nid); status != models.NewsletterSending || rows != 2 {
+		t.Errorf("planned: %s with %d deliveries", status, rows)
+	}
+}
+
+func TestTickGoesOnAfterANewsletterThatCannotStart(t *testing.T) {
+	db, store, themes := newsletterTestDB(t)
+	defer db.Close()
+	ctx := context.Background()
+	failing := failingPlan(t, db, store)
+	list := &models.NewsletterList{Name: "Fine", Kind: models.NewsletterListStatic}
+	if err := store.CreateList(ctx, list); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMember(ctx, list.ID, seedContact(t, db, "fine@example.test", false), nil); err != nil {
+		t.Fatal(err)
+	}
+	fine := seedNewsletter(t, db, list.ID, "scheduled")
+	schedule(t, db, fine, time.Now().Add(-time.Hour))
+
+	mailer := &fakeMailer{}
+	planner := NewNewsletterPlanner(store, NewContactSegmentResolver(store), NewBounceSuppressionStore(store))
+	dispatcher := NewNewsletterDispatcher(store, NewRenderer(Config{BaseURL: "https://app.test", ThemesDir: themes, DefaultTheme: "default"}), mailer, DispatcherConfig{EnableNewsletters: true})
+	if err := NewWorker(store, planner, dispatcher, nil).Tick(ctx); err == nil {
+		t.Error("the failure is not reported")
+	}
+	if status, _ := newsletterState(t, db, store, failing); status != models.NewsletterScheduled {
+		t.Errorf("the failing newsletter is %s", status)
+	}
+	if status, _ := newsletterState(t, db, store, fine); status != models.NewsletterSent || mailer.sent != 2 {
+		t.Errorf("the other newsletter is %s, %d mails sent, want 2 with the one that was waiting", status, mailer.sent)
+	}
+}
+
+// hookMailer runs before on each mail, and keeps the addresses.
+type hookMailer struct {
+	to     []string
+	before func()
+}
+
+func (m *hookMailer) SendNewsletter(_ context.Context, msg MailMessage) error {
+	m.to = append(m.to, msg.To)
+	m.before()
+	return nil
+}
+
+// Each delivery is claimed right before it is mailed: what happened to the others
+// of the batch meanwhile counts.
+func TestDispatchClaimsEachDeliveryRightBeforeItsMail(t *testing.T) {
+	for name, meanwhile := range map[string]string{
+		"taken by another run":    `UPDATE escalated_newsletter_deliveries SET status = 'queued' WHERE email_at_send = 'b@example.test'`,
+		"to be tried again later": `UPDATE escalated_newsletter_deliveries SET next_attempt_at = '2999-01-01 00:00:00' WHERE email_at_send = 'b@example.test'`,
+		"newsletter paused":       `UPDATE escalated_newsletters SET status = 'paused'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, store, themes := newsletterTestDB(t)
+			defer db.Close()
+			ctx := context.Background()
+			list := &models.NewsletterList{Name: "Static", Kind: models.NewsletterListStatic}
+			if err := store.CreateList(ctx, list); err != nil {
+				t.Fatal(err)
+			}
+			newsletter := seedNewsletter(t, db, list.ID, "sending")
+			for _, to := range []string{"a@example.test", "b@example.test"} {
+				d := &models.NewsletterDelivery{NewsletterID: newsletter, ContactID: seedContact(t, db, to, false), EmailAtSend: to, Status: models.DeliveryPending, TrackingToken: to}
+				if err := store.InsertDelivery(ctx, d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mailer := &hookMailer{before: func() {
+				if _, err := db.Exec(meanwhile); err != nil {
+					t.Fatal(err)
+				}
+			}}
+			dispatcher := NewNewsletterDispatcher(store, NewRenderer(Config{ThemesDir: themes}), mailer, DispatcherConfig{EnableNewsletters: true})
+			if err := dispatcher.DispatchBatch(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if len(mailer.to) != 1 || mailer.to[0] != "a@example.test" {
+				t.Errorf("mailed %v, want only a@example.test", mailer.to)
+			}
+		})
+	}
+}

@@ -193,6 +193,19 @@ func TestTicketAccessBulkAndPreloadedWrites(t *testing.T) {
 	if _, err := ticketaccess.ExecContext(ctx, f.db, sqldialect.Rebind(f.db, "UPDATE escalated_replies SET ticket_id=? WHERE id=?"), private.ID, reply.ID); err == nil {
 		t.Fatal("child moved to inaccessible parent")
 	}
+	hidden := &models.Reply{TicketID: private.ID, Body: "Private"}
+	if err := f.esc.Store.CreateReply(context.Background(), hidden); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*models.Reply{reply, hidden} {
+		if err := f.esc.Store.DeleteReply(ctx, r.ID); err != nil {
+			t.Fatal(err)
+		}
+		left, err := f.esc.Store.GetReply(context.Background(), r.ID)
+		if err != nil || (left != nil) != (r == hidden) {
+			t.Fatalf("reply on ticket %d after deletion: %v %v", r.TicketID, left, err)
+		}
+	}
 }
 func TestTicketAccessRelatedRecordsAndOR(t *testing.T) {
 	f, visible := accessFixture(t)

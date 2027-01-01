@@ -44,6 +44,11 @@ type AgentHandler struct {
 	Macros          *services.MacroService
 	CannedResponses *services.CannedResponseService
 
+	// Permissions is a user's permissions while roles & permissions is on:
+	// a macro is applied only when they hold the permission of every action.
+	// Nil while it is off.
+	Permissions func(ctx context.Context, id models.UserID) ([]string, error)
+
 	// Agents lists agents for the admin pages' assignee controls; IsAdmin
 	// gates the bulk delete. Both optional.
 	Agents  SkillAgentDirectory

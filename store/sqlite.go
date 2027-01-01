@@ -158,6 +158,13 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t *models.Ticket) error 
 			return sql.ErrNoRows
 		}
 	}
+	stmt := s.ticketUpdate(t)
+	_, err := ticketaccess.ExecContext(ctx, s.db, stmt.Query, stmt.Args...)
+	return err
+}
+
+// ticketUpdate is the statement of UpdateTicket.
+func (s *SQLiteStore) ticketUpdate(t *models.Ticket) ticketaccess.Statement {
 	t.UpdatedAt = time.Now()
 	q := fmt.Sprintf(`UPDATE %s SET
 		subject=?, description=?, status=?, priority=?, ticket_type=?, account_type=?, account_id=?,
@@ -167,15 +174,14 @@ func (s *SQLiteStore) UpdateTicket(ctx context.Context, t *models.Ticket) error 
 		ticket_status_id=?, snoozed_until=?, snoozed_by=?, status_before_snooze=?
 		WHERE id=?`, s.t("tickets"))
 
-	_, err := ticketaccess.ExecContext(ctx, s.db, q,
+	return ticketaccess.Statement{Query: q, Args: []any{
 		t.Subject, t.Description, t.Status, t.Priority, t.TicketType, t.AccountType, t.AccountID,
 		t.AssignedTo, t.DepartmentID, t.SLAPolicyID, t.MergedIntoID,
 		t.SLAFirstResponseDueAt, t.SLAResolutionDueAt, t.SLABreached,
 		t.FirstResponseAt, t.ResolvedAt, t.ClosedAt, t.Metadata, t.UpdatedAt,
 		t.TicketStatusID, t.SnoozedUntil, t.SnoozedBy, t.StatusBeforeSnooze,
 		t.ID,
-	)
-	return err
+	}}
 }
 
 func (s *SQLiteStore) ListTickets(ctx context.Context, f models.TicketFilters) ([]*models.Ticket, int, error) {
@@ -426,9 +432,12 @@ func (s *SQLiteStore) UpdateReply(ctx context.Context, r *models.Reply) error {
 }
 
 func (s *SQLiteStore) DeleteReply(ctx context.Context, id int64) error {
-	q := fmt.Sprintf("DELETE FROM %s WHERE id = ?", s.t("replies"))
-	_, err := ticketaccess.ExecContext(ctx, s.db, q, id)
-	return err
+	// SQLite clears reply_id itself only with foreign_keys on, and may give the
+	// id to another reply.
+	return ticketaccess.ExecTx(ctx, s.db,
+		ticketaccess.Statement{Query: fmt.Sprintf("UPDATE %s SET reply_id = NULL WHERE reply_id = ?", s.t("attachments")), Args: []any{id}},
+		ticketaccess.Statement{Query: fmt.Sprintf("DELETE FROM %s WHERE id = ?", s.t("replies")), Args: []any{id}},
+	)
 }
 
 // --- Departments ---

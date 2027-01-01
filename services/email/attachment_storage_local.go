@@ -2,6 +2,7 @@ package email
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -54,4 +55,26 @@ func (s *LocalFileStorage) Put(_ context.Context, filename string, content io.Re
 		return "", fmt.Errorf("write file %s: %w", fullPath, err)
 	}
 	return fullPath, nil
+}
+
+// Delete removes a file Put wrote; one that is gone already is not an error.
+// A path outside Root is refused with errors.ErrUnsupported
+// (services.AttachmentDeleter).
+func (s *LocalFileStorage) Delete(_ context.Context, path string) error {
+	root, err := filepath.Abs(s.Root)
+	if err != nil {
+		return err
+	}
+	full, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	rel, err := filepath.Rel(root, full)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return fmt.Errorf("%s is outside %s: %w", path, s.Root, errors.ErrUnsupported)
+	}
+	if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

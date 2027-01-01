@@ -15,11 +15,17 @@ import (
 // as tickets are assigned and resolved.
 type CapacityService struct {
 	DB *sql.DB
+	// Prefix is the table prefix ("escalated_" when empty).
+	Prefix string
 }
 
 // NewCapacityService constructs the service.
 func NewCapacityService(db *sql.DB) *CapacityService {
 	return &CapacityService{DB: db}
+}
+
+func (s *CapacityService) query(query string) string {
+	return sqldialect.Rebind(s.DB, withTablePrefix(s.Prefix, query))
 }
 
 // CanAcceptTicket reports whether the agent can accept another ticket on
@@ -39,7 +45,7 @@ func (s *CapacityService) IncrementLoad(userID models.UserID, channel string) er
 		return err
 	}
 	_, err = s.DB.Exec(
-		sqldialect.Rebind(s.DB, `UPDATE escalated_agent_capacity SET current_count = current_count + 1, updated_at = ? WHERE id = ?`),
+		s.query(`UPDATE escalated_agent_capacity SET current_count = current_count + 1, updated_at = ? WHERE id = ?`),
 		time.Now(), c.ID,
 	)
 	return err
@@ -55,7 +61,7 @@ func (s *CapacityService) DecrementLoad(userID models.UserID, channel string) er
 		return nil
 	}
 	_, err = s.DB.Exec(
-		sqldialect.Rebind(s.DB, `UPDATE escalated_agent_capacity SET current_count = current_count - 1, updated_at = ? WHERE id = ?`),
+		s.query(`UPDATE escalated_agent_capacity SET current_count = current_count - 1, updated_at = ? WHERE id = ?`),
 		time.Now(), c.ID,
 	)
 	return err
@@ -64,7 +70,7 @@ func (s *CapacityService) DecrementLoad(userID models.UserID, channel string) er
 // UpdateMaxConcurrent sets the ceiling for a capacity row.
 func (s *CapacityService) UpdateMaxConcurrent(id int64, maxConcurrent int) error {
 	_, err := s.DB.Exec(
-		sqldialect.Rebind(s.DB, `UPDATE escalated_agent_capacity SET max_concurrent = ?, updated_at = ? WHERE id = ?`),
+		s.query(`UPDATE escalated_agent_capacity SET max_concurrent = ?, updated_at = ? WHERE id = ?`),
 		maxConcurrent, time.Now(), id,
 	)
 	return err
@@ -73,7 +79,7 @@ func (s *CapacityService) UpdateMaxConcurrent(id int64, maxConcurrent int) error
 // AllCapacities returns every capacity row, ordered by agent then channel.
 func (s *CapacityService) AllCapacities() ([]models.AgentCapacity, error) {
 	rows, err := s.DB.Query(
-		sqldialect.Rebind(s.DB, `SELECT id, user_id, channel, max_concurrent, current_count, created_at, updated_at
+		s.query(`SELECT id, user_id, channel, max_concurrent, current_count, created_at, updated_at
 		   FROM escalated_agent_capacity
 		  ORDER BY user_id ASC, channel ASC`),
 	)
@@ -99,7 +105,7 @@ func (s *CapacityService) firstOrCreate(userID models.UserID, channel string) (m
 	}
 
 	row := s.DB.QueryRow(
-		sqldialect.Rebind(s.DB, `SELECT id, user_id, channel, max_concurrent, current_count, created_at, updated_at
+		s.query(`SELECT id, user_id, channel, max_concurrent, current_count, created_at, updated_at
 		   FROM escalated_agent_capacity WHERE user_id = ? AND channel = ?`),
 		string(userID), channel,
 	)
@@ -112,8 +118,8 @@ func (s *CapacityService) firstOrCreate(userID models.UserID, channel string) (m
 	}
 
 	now := time.Now()
-	res, err := sqldialect.ExecInsert(s.DB, `INSERT INTO escalated_agent_capacity (user_id, channel, max_concurrent, current_count, created_at, updated_at)
-		 VALUES (?, ?, 10, 0, ?, ?)`,
+	res, err := sqldialect.ExecInsert(s.DB, s.query(`INSERT INTO escalated_agent_capacity (user_id, channel, max_concurrent, current_count, created_at, updated_at)
+		 VALUES (?, ?, 10, 0, ?, ?)`),
 		string(userID), channel, now, now,
 	)
 	if err != nil {

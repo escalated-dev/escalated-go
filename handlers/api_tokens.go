@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -195,7 +196,11 @@ type APITokenHandler struct {
 	Directory UserDirectory
 	// Enabled is Config.APITokensEnabled: whether tokens authenticate the API.
 	Enabled bool
-	Pages   PageSupport
+	// Permissions is a user's permissions while roles & permissions is on,
+	// and nil while it is off. A token acts as its owner, so nobody may make
+	// one for a user who holds a permission they lack.
+	Permissions func(ctx context.Context, id models.UserID) ([]string, error)
+	Pages       PageSupport
 }
 
 const apiTokensPage = "Escalated/Admin/ApiTokens/Index"
@@ -241,6 +246,8 @@ func (h *APITokenHandler) Store(w http.ResponseWriter, r *http.Request) {
 		}
 		if !owner.staff() {
 			errs["user_id"] = "Choose an agent for the token."
+		} else if msg := h.beyondMaker(r, userID); msg != "" {
+			errs["user_id"] = msg
 		}
 	}
 	abilities, msg := tokenAbilities(in, true)
@@ -314,9 +321,44 @@ func (h *APITokenHandler) Update(w http.ResponseWriter, r *http.Request) {
 		h.invalid(w, r, errs)
 		return
 	}
-	found, err := h.Tokens.Update(r.Context(), id, name, abilities)
+	token, err := h.Tokens.Get(r.Context(), id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if token == nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	// Adding abilities is as good as a new token; a rename or fewer
+	// abilities needs no check.
+	if widens(token.Abilities, abilities) {
+		owner, err := h.owner(r.Context(), token.UserID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		msg := "API tokens can only be given to staff."
+		if owner.staff() {
+			msg = h.beyondMaker(r, token.UserID)
+		}
+		if msg != "" {
+			h.invalid(w, r, map[string]string{"abilities": msg})
+			return
+		}
+	}
+	var found bool
+	if abilities == nil {
+		found, err = h.Tokens.Update(r.Context(), id, name, nil)
+	} else {
+		found, err = h.Tokens.UpdateChecked(r.Context(), token, name, abilities)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !found && abilities != nil {
+		http.Error(w, "The token was changed meanwhile. Reload the page and try again.", http.StatusConflict)
 		return
 	}
 	if !found {
@@ -350,6 +392,46 @@ func (h *APITokenHandler) owner(ctx context.Context, id models.UserID) (*APIToke
 		return nil, nil
 	}
 	return h.Owner(ctx, id)
+}
+
+// beyondMaker is why the signed-in admin may not hold a token of the owner's,
+// or "": the owner has a permission the admin lacks.
+func (h *APITokenHandler) beyondMaker(r *http.Request, owner models.UserID) string {
+	if h.Permissions == nil {
+		return ""
+	}
+	var maker models.UserID
+	if h.Pages.UserID != nil {
+		maker = h.Pages.UserID(r)
+	}
+	theirs, err := h.Permissions(r.Context(), owner)
+	var mine []string
+	if err == nil {
+		mine, err = h.Permissions(r.Context(), maker)
+	}
+	if err != nil {
+		log.Printf("escalated: reading permissions for an API token: %v", err)
+		return "The permissions of this user could not be checked."
+	}
+	for _, slug := range theirs {
+		if !slices.Contains(mine, slug) {
+			return "This user has permissions you do not have."
+		}
+	}
+	return ""
+}
+
+// widens reports whether next holds an ability current does not.
+func widens(current, next []string) bool {
+	if slices.Contains(current, models.APITokenAbilityAll) {
+		return false
+	}
+	for _, a := range next {
+		if !slices.Contains(current, a) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *APITokenHandler) invalid(w http.ResponseWriter, r *http.Request, errs map[string]string) {

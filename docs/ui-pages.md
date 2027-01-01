@@ -217,8 +217,14 @@ the widget reads, over `POST` (what the page sends) or `PUT`. The data retention
 periods are applied by `Escalated.PurgeExpired` (or `StartRetentionPurger`,
 daily); every period defaults to `never`. Tickets have no soft delete here, so a
 closed ticket past its period is deleted with its replies, attachment rows and
-the other rows pointing at it, without Laravel's 30-day grace period; attachment
-files belong to the host and are left alone. The database page is read-only:
+the other rows pointing at it, without Laravel's 30-day grace period. Attachment
+files are deleted with their rows when `Config.AttachmentFiles` is set (or
+`Config.ImportAttachmentStorage` has a `Delete` method, as
+`email.LocalFileStorage` does), unless another attachment uses the same file.
+`Delete` is called once for a path, when the last attachment with it is gone, so
+a storage must not keep its own count per upload. Its `Put` must return a new path
+for every upload, also of the same file. A file that cannot be deleted keeps its row for the next run. Without either, the
+files are left alone. The database page is read-only:
 Escalated's connection is the `Config.DB` the host passes, so it lists that one
 connection (`default`), `pinnedByConfig` is true and a switch is refused.
 Saves have no `success` flash: flash messages are the host's session, so a

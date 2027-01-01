@@ -21,9 +21,9 @@ var (
 )
 
 // TicketMergeService merges one ticket into another, as escalated-laravel's
-// TicketMergeService does: every reply moves from the source to the target,
-// each ticket gets an internal system note, and the source is closed with
-// merged_into_id pointing at the target. All of it commits together.
+// TicketMergeService does: every reply moves from the source to the target with
+// its attachments, each ticket gets an internal system note, and the source is
+// closed with merged_into_id pointing at the target. All of it commits together.
 type TicketMergeService struct {
 	DB *sql.DB
 	// Prefix is the table prefix ("escalated_" when empty).
@@ -34,9 +34,7 @@ type TicketMergeService struct {
 }
 
 func (m *TicketMergeService) q(query string) string {
-	if m.Prefix != "" && m.Prefix != "escalated_" {
-		query = strings.ReplaceAll(query, "escalated_", m.Prefix)
-	}
+	query = withTablePrefix(m.Prefix, query)
 	return sqldialect.Rebind(m.DB, query)
 }
 
@@ -85,6 +83,14 @@ func (m *TicketMergeService) Merge(ctx context.Context, sourceID int64, targetRe
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if source.merged {
+		// An earlier merge may have left attachments of moved replies here. Once
+		// merged_into_id changes nothing shows where they belong.
+		if _, err := tx.ExecContext(ctx, m.q(attachmentsFollowMergesSQL("escalated_attachments", "escalated_replies", "escalated_tickets"))); err != nil {
+			return 0, "", err
+		}
+	}
+
 	// The system notes carry no author, as in Laravel; who merged is on the
 	// activity log.
 	now := time.Now()
@@ -92,6 +98,9 @@ func (m *TicketMergeService) Merge(ctx context.Context, sourceID int64, targetRe
 		query string
 		args  []any
 	}{
+		// The files of a reply go with it.
+		{`UPDATE escalated_attachments SET ticket_id = ? WHERE ticket_id = ? AND reply_id IN (SELECT id FROM escalated_replies WHERE ticket_id = ?)`,
+			[]any{target.id, source.id, source.id}},
 		{`UPDATE escalated_replies SET ticket_id = ? WHERE ticket_id = ?`, []any{target.id, source.id}},
 		{`INSERT INTO escalated_replies (ticket_id, body, is_internal, is_system, is_pinned, created_at, updated_at) VALUES (?, ?, TRUE, TRUE, FALSE, ?, ?)`,
 			[]any{target.id, fmt.Sprintf("Ticket %s was merged into this ticket.", source.reference), now, now}},
@@ -152,4 +161,13 @@ func (m *TicketMergeService) SearchTargets(ctx context.Context, term string) ([]
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// withTablePrefix turns the escalated_ of the table names in query into prefix,
+// when one is set.
+func withTablePrefix(prefix, query string) string {
+	if prefix == "" || prefix == "escalated_" {
+		return query
+	}
+	return strings.ReplaceAll(query, "escalated_", prefix)
 }

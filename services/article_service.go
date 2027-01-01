@@ -19,12 +19,11 @@ import (
 // mirrors the Laravel Admin\ArticleController / Admin\ArticleCategoryController:
 // a blank slug defaults to a slug of the title/name, and an article gains a
 // published_at the moment it first transitions to "published".
-//
-// Table names follow the same hard-coded "escalated_" prefix the public KB
-// handler and the canned-response service use.
 type ArticleService struct {
 	DB     *sql.DB
 	Logger *log.Logger
+	// Prefix is the table prefix ("escalated_" when empty).
+	Prefix string
 }
 
 // NewArticleService constructs a service with the given DB and logger (a
@@ -34,6 +33,10 @@ func NewArticleService(db *sql.DB, logger *log.Logger) *ArticleService {
 		logger = log.Default()
 	}
 	return &ArticleService{DB: db, Logger: logger}
+}
+
+func (s *ArticleService) query(query string) string {
+	return sqldialect.Rebind(s.DB, withTablePrefix(s.Prefix, query))
 }
 
 // ArticleFilters narrows an article listing. Zero values mean "no filter".
@@ -112,7 +115,7 @@ func (s *ArticleService) ListArticles(f ArticleFilters) ([]models.Article, error
 	}
 	q += " ORDER BY created_at DESC, id DESC"
 
-	rows, err := s.DB.Query(sqldialect.Rebind(s.DB, q), args...)
+	rows, err := s.DB.Query(s.query(q), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +135,7 @@ func (s *ArticleService) ListArticles(f ArticleFilters) ([]models.Article, error
 // FindArticleByID returns the article with the given id or sql.ErrNoRows.
 func (s *ArticleService) FindArticleByID(id int64) (*models.Article, error) {
 	a, err := scanAdminArticle(s.DB.QueryRow(
-		sqldialect.Rebind(s.DB, `SELECT `+adminArticleColumns+` FROM escalated_articles WHERE id = ?`), id))
+		s.query(`SELECT `+adminArticleColumns+` FROM escalated_articles WHERE id = ?`), id))
 	if err != nil {
 		return nil, err
 	}
@@ -152,9 +155,9 @@ func (s *ArticleService) CreateArticle(a *models.Article) error {
 	if a.Status == models.ArticleStatusPublished && a.PublishedAt == nil {
 		a.PublishedAt = &now
 	}
-	res, err := sqldialect.ExecInsert(s.DB, `INSERT INTO escalated_articles
+	res, err := sqldialect.ExecInsert(s.DB, s.query(`INSERT INTO escalated_articles
 			(category_id, title, slug, body, status, author_id, published_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		a.CategoryID, a.Title, a.Slug, a.Body, a.Status, a.AuthorID, a.PublishedAt, now, now,
 	)
 	if err != nil {
@@ -182,7 +185,7 @@ func (s *ArticleService) UpdateArticle(a *models.Article) error {
 		a.PublishedAt = &now
 	}
 	_, err := s.DB.Exec(
-		sqldialect.Rebind(s.DB, `UPDATE escalated_articles
+		s.query(`UPDATE escalated_articles
 			SET category_id = ?, title = ?, slug = ?, body = ?, status = ?,
 				published_at = ?, updated_at = ?
 		 WHERE id = ?`),
@@ -197,7 +200,7 @@ func (s *ArticleService) UpdateArticle(a *models.Article) error {
 
 // DeleteArticle removes the article with the given id.
 func (s *ArticleService) DeleteArticle(id int64) error {
-	_, err := s.DB.Exec(sqldialect.Rebind(s.DB, `DELETE FROM escalated_articles WHERE id = ?`), id)
+	_, err := s.DB.Exec(s.query(`DELETE FROM escalated_articles WHERE id = ?`), id)
 	return err
 }
 
@@ -206,7 +209,7 @@ func (s *ArticleService) DeleteArticle(id int64) error {
 func (s *ArticleService) CategoryExists(id int64) (bool, error) {
 	var one int
 	err := s.DB.QueryRow(
-		sqldialect.Rebind(s.DB, `SELECT 1 FROM escalated_article_categories WHERE id = ?`), id).Scan(&one)
+		s.query(`SELECT 1 FROM escalated_article_categories WHERE id = ?`), id).Scan(&one)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -248,7 +251,7 @@ const categoryColumns = `id, name, slug, parent_id, position, description, creat
 // with its article count (mirrors withCount('articles')).
 func (s *ArticleService) ListCategories() ([]ArticleCategoryWithCount, error) {
 	rows, err := s.DB.Query(
-		sqldialect.Rebind(s.DB, `SELECT `+categoryColumns+`,
+		s.query(`SELECT ` + categoryColumns + `,
 			(SELECT COUNT(*) FROM escalated_articles a WHERE a.category_id = c.id) AS articles_count
 		 FROM escalated_article_categories c
 		 ORDER BY position ASC, name ASC`))
@@ -272,7 +275,7 @@ func (s *ArticleService) ListCategories() ([]ArticleCategoryWithCount, error) {
 // FindCategoryByID returns the category with the given id or sql.ErrNoRows.
 func (s *ArticleService) FindCategoryByID(id int64) (*models.ArticleCategory, error) {
 	c, err := scanCategory(s.DB.QueryRow(
-		sqldialect.Rebind(s.DB, `SELECT `+categoryColumns+` FROM escalated_article_categories WHERE id = ?`), id))
+		s.query(`SELECT `+categoryColumns+` FROM escalated_article_categories WHERE id = ?`), id))
 	if err != nil {
 		return nil, err
 	}
@@ -285,9 +288,9 @@ func (s *ArticleService) CreateCategory(c *models.ArticleCategory) error {
 		c.Slug = slugify(c.Name)
 	}
 	now := time.Now()
-	res, err := sqldialect.ExecInsert(s.DB, `INSERT INTO escalated_article_categories
+	res, err := sqldialect.ExecInsert(s.DB, s.query(`INSERT INTO escalated_article_categories
 			(name, slug, parent_id, position, description, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`),
 		c.Name, c.Slug, c.ParentID, c.Position, c.Description, now, now,
 	)
 	if err != nil {
@@ -310,7 +313,7 @@ func (s *ArticleService) UpdateCategory(c *models.ArticleCategory) error {
 	}
 	now := time.Now()
 	_, err := s.DB.Exec(
-		sqldialect.Rebind(s.DB, `UPDATE escalated_article_categories
+		s.query(`UPDATE escalated_article_categories
 			SET name = ?, slug = ?, parent_id = ?, position = ?, description = ?, updated_at = ?
 		 WHERE id = ?`),
 		c.Name, c.Slug, c.ParentID, c.Position, c.Description, now, c.ID,
@@ -324,7 +327,7 @@ func (s *ArticleService) UpdateCategory(c *models.ArticleCategory) error {
 
 // DeleteCategory removes the category with the given id.
 func (s *ArticleService) DeleteCategory(id int64) error {
-	_, err := s.DB.Exec(sqldialect.Rebind(s.DB, `DELETE FROM escalated_article_categories WHERE id = ?`), id)
+	_, err := s.DB.Exec(s.query(`DELETE FROM escalated_article_categories WHERE id = ?`), id)
 	return err
 }
 

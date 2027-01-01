@@ -1,11 +1,13 @@
 package router
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
 	escalated "github.com/escalated-dev/escalated-go"
 	"github.com/escalated-dev/escalated-go/handlers"
+	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 	"github.com/escalated-dev/escalated-go/store"
 )
@@ -58,12 +60,17 @@ func newAPITokenHandler(esc *escalated.Escalated) *handlers.APITokenHandler {
 		return nil
 	}
 	cfg := esc.Config
+	var permissions func(context.Context, models.UserID) ([]string, error)
+	if esc.Features.RolesPermissions {
+		permissions = esc.Roles().PermissionsOf
+	}
 	return &handlers.APITokenHandler{
-		Tokens:    tokens,
-		Owner:     cfg.APITokenOwner,
-		Agents:    cfg.SkillAgentDirectory,
-		Directory: cfg.UserDirectory,
-		Enabled:   cfg.APITokensEnabled,
+		Tokens:      tokens,
+		Owner:       cfg.APITokenOwner,
+		Agents:      cfg.SkillAgentDirectory,
+		Directory:   cfg.UserDirectory,
+		Enabled:     cfg.APITokensEnabled,
+		Permissions: permissions,
 		Pages: handlers.PageSupport{
 			Renderer:    esc.Renderer,
 			RoutePrefix: cfg.RoutePrefix,
@@ -144,6 +151,7 @@ func mountSSO(r ticketRoutes, h *handlers.SSOHandler) {
 	r.Get("/sso/login", h.Login)
 	r.Get("/sso/saml/metadata", h.Metadata)
 	r.Post("/sso/saml/acs", h.ACS)
+	r.Get("/sso/complete", h.Complete)
 	r.Get("/sso/oauth/callback", h.OAuthCallback)
 	r.Get("/sso/jwt/callback", h.JWTCallback)
 	r.Post("/sso/jwt/callback", h.JWTCallback)
@@ -234,6 +242,9 @@ func wireUIPages(esc *escalated.Escalated, agentH *handlers.AgentHandler, custom
 	agentH.RoutePrefix = cfg.RoutePrefix
 	agentH.Subjects = deps.subjects
 	agentH.Macros = deps.macros
+	if esc.Features.RolesPermissions {
+		agentH.Permissions = esc.Roles().PermissionsOf
+	}
 	agentH.CannedResponses = deps.canned
 	agentH.Agents = cfg.SkillAgentDirectory
 	agentH.IsAdmin = cfg.AdminCheck
@@ -254,7 +265,7 @@ func wireUIPages(esc *escalated.Escalated, agentH *handlers.AgentHandler, custom
 	adminH.TargetedSLAs = cfg.TargetedSLAs
 	adminH.DatabaseDialect = cfg.DatabaseDialect
 	if cfg.DB != nil {
-		adminH.Retention = services.NewRetentionService(cfg.DB, esc.Store).WithPrefix(cfg.TablePrefix)
+		adminH.Retention = esc.Retention()
 	}
 
 	// Custom fields: the admin, and ticket values on the ticket pages.
@@ -284,6 +295,9 @@ func wireUIPages(esc *escalated.Escalated, agentH *handlers.AgentHandler, custom
 	}
 	if deps.macroAdmin != nil {
 		deps.macroAdmin.Pages = pages
+		if esc.Features.RolesPermissions {
+			deps.macroAdmin.Permissions = esc.Roles().PermissionsOf
+		}
 	}
 	if deps.cannedAdmin != nil {
 		deps.cannedAdmin.Pages = pages

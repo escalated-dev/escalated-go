@@ -35,6 +35,47 @@ func ExecContext(ctx context.Context, db *sql.DB, query string, args ...any) (sq
 	return db.ExecContext(ctx, query, args...)
 }
 
+// Statement is one statement of ExecTx.
+type Statement struct {
+	Query string
+	Args  []any
+	// Required fails the transaction with sql.ErrNoRows when no row is affected.
+	Required bool
+}
+
+// ExecTx is ExecContext for several statements in one transaction. All are
+// scoped before it acquires a connection for the transaction.
+func ExecTx(ctx context.Context, db *sql.DB, statements ...Statement) error {
+	scoped := make([]Statement, len(statements))
+	for i, s := range statements {
+		query, args, err := scopedSQL(ctx, db, s.Query, s.Args)
+		if err != nil {
+			return err
+		}
+		scoped[i] = Statement{query, args, s.Required}
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, s := range scoped {
+		res, err := tx.ExecContext(ctx, s.Query, s.Args...)
+		if err != nil {
+			return err
+		}
+		if !s.Required {
+			continue
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return sql.ErrNoRows
+		}
+	}
+	return tx.Commit()
+}
+
 type sqlToken struct {
 	text              string
 	start, end, depth int
@@ -137,6 +178,35 @@ func relationPredicate(name string) string {
 	return strings.Join(parts, " AND ")
 }
 
+// tables are the names of all package tables without their prefix, as the
+// migrations create them.
+var tables = func() map[string]bool {
+	names := map[string]bool{}
+	for _, name := range strings.Fields(`
+	agent_capacity agent_skills agent_statuses ai_connections ai_requests api_tokens article_categories
+	articles attachments audit_logs automations business_schedules canned_responses chat_messages
+	chat_routing_rules chat_sessions contacts custom_field_values custom_fields custom_object_records
+	custom_objects customer_presence delayed_actions department_agent departments email_channels
+	escalation_rules extension_codes guest_verifications holidays import_jobs import_source_maps
+	inbound_receipts macros newsletter_deliveries newsletter_list_members newsletter_lists
+	newsletter_templates newsletters notifications permissions plugin_store plugins replies
+	role_permission role_user roles satisfaction_ratings saved_views settings side_conversation_replies
+	side_conversations skill_routing_departments skill_routing_tags skills sla_policies sso_message_ids
+	tags ticket_activities ticket_followers ticket_links ticket_reads ticket_statuses ticket_subjects
+	ticket_tags tickets two_factors webhook_deliveries webhooks workflow_logs workflows
+	`) {
+		names[name] = true
+	}
+	return names
+}()
+
+// hasPrefix reports whether name is a package table that has the prefix already.
+// A prefix may itself start with escalated_, or be the start of a default name.
+func hasPrefix(name, prefix string) bool {
+	table, ok := strings.CutPrefix(name, strings.ToLower(prefix))
+	return ok && tables[table]
+}
+
 func scopedSQL(ctx context.Context, db *sql.DB, query string, args []any) (string, []any, error) {
 	actor := Current(ctx)
 	prefix := ""
@@ -149,7 +219,7 @@ func scopedSQL(ctx context.Context, db *sql.DB, query string, args []any) (strin
 		var out strings.Builder
 		last := 0
 		for _, token := range lexSQL(query) {
-			if token.identifier && strings.HasPrefix(tokenName(token), "escalated_") {
+			if token.identifier && strings.HasPrefix(tokenName(token), "escalated_") && !hasPrefix(tokenName(token), prefix) {
 				out.WriteString(query[last:token.start])
 				out.WriteString(prefix + strings.TrimPrefix(tokenName(token), "escalated_"))
 				last = token.end

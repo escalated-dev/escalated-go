@@ -123,6 +123,7 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 	satH := handlers.NewSatisfactionHandler(cfg.DB)
 	satH.UserID = cfg.UserIDFunc
 	capH := handlers.NewCapacityHandler(cfg.DB)
+	capH.Service.Prefix = cfg.TablePrefix
 	linkH := handlers.NewTicketLinkHandler(cfg.DB)
 	scH := handlers.NewSideConversationHandler(cfg.DB)
 	authH := handlers.NewAuthHandler(cfg.APIAuth)
@@ -133,15 +134,18 @@ func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middl
 	mobileGuestH := newMobileGuestHandler(esc, ticketSvc)
 	kbH := handlers.NewKBHandler(cfg.DB)
 	kbGuard := kbPublicGuard(esc)
-	retentionH := handlers.NewRetentionHandler(services.NewRetentionService(cfg.DB, s).WithPrefix(cfg.TablePrefix))
+	retentionH := handlers.NewRetentionHandler(esc.Retention())
 	macroSvc := services.NewMacroService(cfg.DB, nil, esc.Access)
 	macroSvc.Tickets = ticketSvc
 	macroH := handlers.NewMacroHandler(cfg.DB, macroSvc)
 	cannedSvc := services.NewCannedResponseService(cfg.DB, nil)
+	cannedSvc.Prefix = cfg.TablePrefix
 	cannedH := handlers.NewCannedResponseHandler(cfg.DB, cannedSvc)
 	configureStaffAPI(esc, apiH, macroSvc, cannedSvc)
 	savedViewH := handlers.NewSavedViewHandler(s, cfg.UserIDFunc)
-	articleH := handlers.NewArticleHandler(cfg.DB, services.NewArticleService(cfg.DB, nil))
+	articleSvc := services.NewArticleService(cfg.DB, nil)
+	articleSvc.Prefix = cfg.TablePrefix
+	articleH := handlers.NewArticleHandler(cfg.DB, articleSvc)
 	webhookH := handlers.NewWebhookHandler(cfg.DB, webhookDispatcher)
 	kbPages := &handlers.KBPages{DB: cfg.DB, Store: s}
 	guestPages := &handlers.GuestPages{Store: s, Tickets: ticketSvc, Access: esc.GuestAccess, DB: cfg.DB, Prefix: cfg.TablePrefix}

@@ -50,9 +50,23 @@ func (s *PostgresStore) GetChatSessionByTicket(ctx context.Context, ticketID int
 }
 
 func (s *PostgresStore) UpdateChatSession(ctx context.Context, cs *models.ChatSession) error {
-	q := fmt.Sprintf(`UPDATE %s SET status=$1, agent_id=$2, agent_joined_at=$3, last_activity_at=$4, ended_at=$5 WHERE id=$6`, s.t("chat_sessions"))
-	_, err := ticketaccess.ExecContext(ctx, s.db, q, cs.Status, cs.AgentID, cs.AgentJoinedAt, cs.LastActivityAt, cs.EndedAt, cs.ID)
+	stmt := s.chatSessionUpdate(cs)
+	_, err := ticketaccess.ExecContext(ctx, s.db, stmt.Query, stmt.Args...)
 	return err
+}
+
+// UpdateChatSessionAndTicket saves both or, on an error, neither. One that is
+// gone or out of the user's sight by now is an error (sql.ErrNoRows).
+func (s *PostgresStore) UpdateChatSessionAndTicket(ctx context.Context, cs *models.ChatSession, t *models.Ticket) error {
+	session, ticket := s.chatSessionUpdate(cs), s.ticketUpdate(t)
+	session.Required, ticket.Required = true, true
+	return ticketaccess.ExecTx(ctx, s.db, session, ticket)
+}
+
+// chatSessionUpdate is the statement of UpdateChatSession.
+func (s *PostgresStore) chatSessionUpdate(cs *models.ChatSession) ticketaccess.Statement {
+	q := fmt.Sprintf(`UPDATE %s SET status=$1, agent_id=$2, agent_joined_at=$3, last_activity_at=$4, ended_at=$5 WHERE id=$6`, s.t("chat_sessions"))
+	return ticketaccess.Statement{Query: q, Args: []any{cs.Status, cs.AgentID, cs.AgentJoinedAt, cs.LastActivityAt, cs.EndedAt, cs.ID}}
 }
 
 func (s *PostgresStore) ListChatSessions(ctx context.Context, f models.ChatSessionFilters) ([]*models.ChatSession, error) {

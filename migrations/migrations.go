@@ -645,6 +645,8 @@ func migrationStatements(p, userCol string) []string {
 
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%satt_ticket ON %s (ticket_id)", p, p+"attachments"),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%satt_reply ON %s (reply_id)", p, p+"attachments"),
+		// A hash, as PostgreSQL's default index refuses very long values.
+		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%satt_path ON %s USING hash (storage_path)", p, p+"attachments"),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%stkt_contact ON %s (contact_id)", p, p+"tickets"),
 		fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%scontact_user ON %s (user_id)", p, p+"contacts"),
 
@@ -1277,6 +1279,7 @@ func sqliteMigrationStatements(p, userCol string) []string {
 		s = strings.ReplaceAll(s, "VARCHAR(7)", "TEXT")
 		s = strings.ReplaceAll(s, "VARCHAR(320)", "TEXT")
 		s = strings.ReplaceAll(s, "JSONB", "TEXT")
+		s = strings.ReplaceAll(s, " USING hash", "")
 		result = append(result, s)
 	}
 	return result

@@ -154,8 +154,14 @@ func (h *SideConversationHandler) Create(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": scID})
 }
 
-// Reply handles POST /tickets/{id}/side-conversations/{scId}/reply.
+// Reply handles POST /tickets/{id}/side-conversations/{scId}/reply. The
+// conversation must be one of that ticket's.
 func (h *SideConversationHandler) Reply(w http.ResponseWriter, r *http.Request) {
+	id, err := idFromPath(r)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
 	scID, err := idFromPathName(r, "scId")
 	if err != nil {
 		http.Error(w, "invalid id", http.StatusBadRequest)
@@ -170,6 +176,17 @@ func (h *SideConversationHandler) Reply(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	var found int
+	err = ticketaccess.QueryRowContext(r.Context(), h.DB, sqldialect.Rebind(h.DB, `SELECT COUNT(1) FROM escalated_side_conversations WHERE id = ? AND ticket_id = ?`), scID, id).Scan(&found)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if found == 0 {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+
 	now := time.Now()
 	if _, err := ticketaccess.ExecContext(r.Context(), h.DB, sqldialect.Rebind(h.DB, `INSERT INTO escalated_side_conversation_replies (side_conversation_id, body, created_at, updated_at)
 		 VALUES (?, ?, ?, ?)`),
@@ -181,17 +198,28 @@ func (h *SideConversationHandler) Reply(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 }
 
-// Close handles POST /tickets/{id}/side-conversations/{scId}/close.
+// Close handles POST /tickets/{id}/side-conversations/{scId}/close. The
+// conversation must be one of that ticket's.
 func (h *SideConversationHandler) Close(w http.ResponseWriter, r *http.Request) {
+	id, err := idFromPath(r)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
 	scID, err := idFromPathName(r, "scId")
 	if err != nil {
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
-	if _, err := ticketaccess.ExecContext(r.Context(), h.DB, sqldialect.Rebind(h.DB, `UPDATE escalated_side_conversations SET status = 'closed', updated_at = ? WHERE id = ?`),
-		time.Now(), scID); err != nil {
+	res, err := ticketaccess.ExecContext(r.Context(), h.DB, sqldialect.Rebind(h.DB, `UPDATE escalated_side_conversations SET status = 'closed', updated_at = ? WHERE id = ? AND ticket_id = ?`),
+		time.Now(), scID, id)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
 

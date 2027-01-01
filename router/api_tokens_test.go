@@ -319,3 +319,116 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+// A token acts as its owner, so while roles & permissions is on an admin
+// cannot make or widen one for a user with permissions they lack.
+func TestAPITokenStaysWithinItsMakersPermissions(t *testing.T) {
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			owners := &tokenOwners{roles: map[models.UserID]*handlers.APITokenOwner{
+				uiAgent:     {IsAgent: true, IsAdmin: true},
+				staffNoRole: {IsAgent: true, IsAdmin: true},
+			}}
+			f := newRolesFixture(t, rolesOn(true), func(cfg *escalated.Config) { cfg.APITokenOwner = owners.lookup })
+			f.customRole(t, staffNoRole, "api_token.manage", "ticket.view")
+			h := f.mounts()[name]
+			const index = "/escalated/admin/api-tokens"
+
+			store := func(maker string, owner string) *httptest.ResponseRecorder {
+				return sendAPI(h, http.MethodPost, index, maker, "admin", `{"name":"T","user_id":`+owner+`,"abilities":["agent"]}`)
+			}
+			if rec := store(staffNoRole, uiAgent); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "permissions you do not have") {
+				t.Errorf("token for a fuller admin: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := store(staffNoRole, staffNoRole); rec.Code != http.StatusCreated {
+				t.Errorf("token for oneself: %d %s", rec.Code, rec.Body.String())
+			}
+			rec := store(uiAgent, uiAgent)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("the full admin's token: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := store(uiAgent, staffNoRole); rec.Code != http.StatusCreated {
+				t.Errorf("token for a lesser admin: %d %s", rec.Code, rec.Body.String())
+			}
+
+			var out struct {
+				Token struct {
+					ID int64 `json:"id"`
+				} `json:"token"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			path := index + "/" + itoa(out.Token.ID)
+			if rec := sendAPI(h, http.MethodPatch, path, staffNoRole, "admin", `{"abilities":["*"]}`); rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("widening a fuller admin's token: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := sendAPI(h, http.MethodPatch, path, staffNoRole, "admin", `{"name":"Renamed","abilities":["agent"]}`); rec.Code >= 400 {
+				t.Errorf("renaming it: %d %s", rec.Code, rec.Body.String())
+			}
+			if rec := sendAPI(h, http.MethodPatch, path, uiAgent, "admin", `{"abilities":["*"]}`); rec.Code >= 400 {
+				t.Errorf("the full admin widening it: %d %s", rec.Code, rec.Body.String())
+			}
+			// Nobody widens the token of someone who left.
+			if _, err := f.esc.APITokens().Update(context.Background(), out.Token.ID, nil, []string{"agent"}); err != nil {
+				t.Fatal(err)
+			}
+			owners.set(uiAgent, nil)
+			if rec := sendAPI(h, http.MethodPatch, path, uiAgent, "admin", `{"abilities":["*"]}`); rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("widening a former agent's token: %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// The abilities a change was checked against must still be there when it is
+// saved: a token narrowed meanwhile is not widened again.
+func TestAPITokenUpdateRefusesAbilitiesChangedMeanwhile(t *testing.T) {
+	for _, name := range []string{"chi", "stdlib"} {
+		t.Run(name, func(t *testing.T) {
+			var meanwhile func()
+			f := newUIFixture(t, func(cfg *escalated.Config) {
+				cfg.APITokensEnabled = true
+				cfg.APITokenOwner = func(context.Context, models.UserID) (*handlers.APITokenOwner, error) {
+					if meanwhile != nil {
+						meanwhile()
+					}
+					return &handlers.APITokenOwner{IsAgent: true, IsAdmin: true}, nil
+				}
+			})
+			h, ctx, tokens := f.mounts()[name], context.Background(), f.esc.APITokens()
+			token, _, err := tokens.Create(ctx, uiAgent, "T", []string{"agent", "admin"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			patch := func(body string) int {
+				return sendAPI(h, http.MethodPatch, "/escalated/admin/api-tokens/"+itoa(token.ID), uiAgent, "admin", body).Code
+			}
+			meanwhile = func() {
+				if _, err := tokens.Update(ctx, token.ID, nil, []string{"agent"}); err != nil {
+					t.Error(err)
+				}
+			}
+			if code := patch(`{"name":"New","abilities":["*"]}`); code != http.StatusConflict {
+				t.Errorf("changed meanwhile: %d", code)
+			}
+			got, err := tokens.Get(ctx, token.ID)
+			if err != nil || got.Name != "T" || len(got.Abilities) != 1 || got.Abilities[0] != "agent" {
+				t.Errorf("after the conflict: %+v %v", got, err)
+			}
+			meanwhile = nil
+			// The id went to another token with the same abilities.
+			former := *got
+			former.TokenHash = "former"
+			if ok, err := tokens.UpdateChecked(ctx, &former, nil, []string{"*"}); ok || err != nil {
+				t.Errorf("another token: %v %v", ok, err)
+			}
+			if code := patch(`{"name":"New"}`); code >= 400 {
+				t.Errorf("rename: %d", code)
+			}
+			if code := patch(`{"abilities":["*"]}`); code >= 400 {
+				t.Errorf("trying again: %d", code)
+			}
+		})
+	}
+}

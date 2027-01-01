@@ -25,6 +25,8 @@ import (
 // method set of email.AttachmentStorage, so email.LocalFileStorage (rooted
 // outside anything the web server serves) or the host's own storage fits.
 type ImportAttachmentStorage interface {
+	// Put must return a new path for every upload, also of the same file: data
+	// retention deletes the file with the attachment (services.AttachmentDeleter).
 	Put(ctx context.Context, filename string, content io.Reader, contentType string) (path string, err error)
 }
 

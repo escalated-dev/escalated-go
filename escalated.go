@@ -383,6 +383,7 @@ func (e *Escalated) newsletters() *newsletter.Worker {
 		segments := newsletter.NewContactSegmentResolver(sqlStore)
 		planner := newsletter.NewNewsletterPlanner(sqlStore, segments, bounces)
 		renderer := newsletter.NewRenderer(newsletter.Config{
+			LinkKey:             sqlStore.LinkKey,
 			BaseURL:             cfg.Newsletters.BaseURL,
 			DefaultTheme:        cfg.Newsletters.DefaultTheme,
 			TrackingEnabled:     cfg.Newsletters.TrackingEnabled,
@@ -577,6 +578,7 @@ func (e *Escalated) TicketAccessMiddleware(next http.Handler) http.Handler {
 func (e *Escalated) NewTicketService() *services.TicketService {
 	ts := services.NewTicketService(e.Store)
 	ts.Webhooks = services.NewWebhookDispatcher(e.Config.DB, nil)
+	ts.Webhooks.Prefix = e.Config.TablePrefix
 	ts.Workflows = services.NewWorkflowRunner(e.Config.DB, nil, e.Access)
 	ts.Workflows.Tickets = ts
 	ts.Notifications = e.Notifier
@@ -663,7 +665,17 @@ func (e *Escalated) StartPluginCron(ctx context.Context) func() {
 // escalated:purge-expired; call it from the host's scheduler, daily being the
 // convention, or use StartRetentionPurger.
 func (e *Escalated) PurgeExpired(ctx context.Context, dryRun bool) (*services.RetentionReport, error) {
-	return services.NewRetentionService(e.Config.DB, e.Store).WithPrefix(e.Config.TablePrefix).PurgeExpired(ctx, time.Now(), dryRun)
+	return e.Retention().PurgeExpired(ctx, time.Now(), dryRun)
+}
+
+// Retention is the data retention service over the host database and
+// Config.AttachmentFiles.
+func (e *Escalated) Retention() *services.RetentionService {
+	files := e.Config.AttachmentFiles
+	if files == nil {
+		files, _ = e.Config.ImportAttachmentStorage.(services.AttachmentDeleter)
+	}
+	return services.NewRetentionService(e.Config.DB, e.Store).WithPrefix(e.Config.TablePrefix).WithFiles(files)
 }
 
 // StartRetentionPurger runs PurgeExpired every interval (daily when <= 0)

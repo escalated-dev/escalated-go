@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -123,13 +124,18 @@ func (h *NewsletterHandler) CampaignStore(w http.ResponseWriter, r *http.Request
 	if !uid.Empty() {
 		n.CreatedBy = &uid
 	}
+	// Plan starts the sending; until then, or if it fails, this is a draft.
+	sendNow := n.Status == models.NewsletterSending
+	if sendNow {
+		n.Status = models.NewsletterDraft
+	}
 	if err := h.store.CreateNewsletter(r.Context(), n); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if n.Status == models.NewsletterSending {
+	if sendNow {
 		if err := h.planner.Plan(r.Context(), n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			planFailed(w, err)
 			return
 		}
 	}
@@ -233,13 +239,18 @@ func (h *NewsletterHandler) CampaignEdit(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	if n.Status != models.NewsletterDraft && n.Status != models.NewsletterScheduled {
+	if !newsletterEditable(n) {
 		http.Error(w, "Only drafts and scheduled newsletters can be edited", http.StatusUnprocessableEntity)
 		return
 	}
 	props := h.composeProps(r)
 	props["newsletter"] = n
 	_ = h.renderer.Render(w, r, "Escalated/Admin/Newsletters/Edit", props)
+}
+
+// newsletterEditable reports whether the newsletter has not started sending.
+func newsletterEditable(n *models.Newsletter) bool {
+	return n.Status == models.NewsletterDraft || n.Status == models.NewsletterScheduled
 }
 
 func (h *NewsletterHandler) CampaignUpdate(w http.ResponseWriter, r *http.Request) {
@@ -251,27 +262,61 @@ func (h *NewsletterHandler) CampaignUpdate(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "invalid newsletter", http.StatusBadRequest)
 		return
 	}
+	current, err := h.store.GetNewsletter(r.Context(), id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if current == nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if !newsletterEditable(current) {
+		http.Error(w, "Only drafts and scheduled newsletters can be edited", http.StatusUnprocessableEntity)
+		return
+	}
 	n, ok := h.validateNewsletterForm(w, r)
 	if !ok {
 		return
 	}
 	n.ID = id
-	if n.Status == models.NewsletterScheduled || n.Status == models.NewsletterSending {
+	// A scheduled newsletter goes out as it stands, so changing one is as good
+	// as sending it.
+	if current.Status != models.NewsletterDraft || n.Status != models.NewsletterDraft {
 		if !h.require(w, r, "newsletters.send") {
 			return
 		}
 	}
-	if err := h.store.UpdateNewsletter(r.Context(), n); err != nil {
+	if n.Status == models.NewsletterSending {
+		// Saves the edit too; if it fails, the newsletter stays as it was.
+		if err := h.planner.PlanEdited(r.Context(), current, n); err != nil {
+			planFailed(w, err)
+			return
+		}
+		redirectTo(w, r, fmt.Sprintf("/admin/newsletters/%d", id))
+		return
+	}
+	// Only from the status just checked: it may have been scheduled or started
+	// sending meanwhile.
+	updated, err := h.store.UpdateNewsletterFrom(r.Context(), n, current.Status)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if n.Status == models.NewsletterSending {
-		if err := h.planner.Plan(r.Context(), n); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+	if !updated {
+		http.Error(w, "The newsletter was changed meanwhile. Reload it and try again.", http.StatusConflict)
+		return
 	}
 	redirectTo(w, r, fmt.Sprintf("/admin/newsletters/%d", id))
+}
+
+// planFailed answers a newsletter that could not start sending.
+func planFailed(w http.ResponseWriter, err error) {
+	if errors.Is(err, newsletter.ErrNewsletterChanged) {
+		http.Error(w, "The newsletter was changed meanwhile. Reload it and try again.", http.StatusConflict)
+		return
+	}
+	http.Error(w, err.Error(), http.StatusInternalServerError)
 }
 
 func (h *NewsletterHandler) CampaignDestroy(w http.ResponseWriter, r *http.Request) {
@@ -292,8 +337,14 @@ func (h *NewsletterHandler) CampaignDestroy(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Only drafts can be deleted", http.StatusUnprocessableEntity)
 		return
 	}
-	if err := h.store.DeleteNewsletter(r.Context(), id); err != nil {
+	// Only while it is a draft: it may have started sending meanwhile.
+	deleted, err := h.store.DeleteNewsletterFrom(r.Context(), id, models.NewsletterDraft)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !deleted {
+		http.Error(w, "The newsletter was changed meanwhile. Reload it and try again.", http.StatusConflict)
 		return
 	}
 	redirectTo(w, r, "/admin/newsletters")
@@ -616,8 +667,55 @@ func (h *NewsletterHandler) Click(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad request", http.StatusBadRequest)
 		return
 	}
-	h.tracker.RecordClick(r.Context(), pathToken(r), dest)
+	token := pathToken(r)
+	if !h.newsRender.ClickSigned(token, dest, r.URL.Query().Get("s")) && !h.mailedLink(r, token, dest) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Link unavailable</title></head><body><p>This link is not valid or no longer available.</p></body></html>`))
+		return
+	}
+	h.tracker.RecordClick(r.Context(), token, dest)
 	http.Redirect(w, r, dest, http.StatusFound)
+}
+
+// mailedLink reports whether the newsletter that went out with this token
+// contains the link: mail sent before click links were signed.
+func (h *NewsletterHandler) mailedLink(r *http.Request, token, dest string) bool {
+	ctx := r.Context()
+	d, err := h.store.GetDeliveryByToken(ctx, token)
+	if err != nil || d == nil {
+		return false
+	}
+	switch d.Status {
+	case models.DeliverySent, models.DeliveryBounced, models.DeliveryComplained:
+	default:
+		if d.SentAt == nil {
+			return false // nothing was mailed
+		}
+	}
+	n, err := h.store.GetNewsletter(ctx, d.NewsletterID)
+	if err != nil || n == nil {
+		return false
+	}
+	c, err := h.store.GetContact(ctx, d.ContactID)
+	if err != nil || c == nil {
+		return false
+	}
+	// The mail took its body or theme from the template where the newsletter has
+	// none of its own (Renderer). A template that is gone, cannot be read or was
+	// changed since then no longer tells what was mailed.
+	var tpl *models.NewsletterTemplate
+	if n.TemplateID != nil && (n.BodyMarkdown == nil || *n.BodyMarkdown == "" || n.Theme == nil || *n.Theme == "") {
+		sent := d.CreatedAt
+		if d.SentAt != nil {
+			sent = *d.SentAt
+		}
+		tpl, err = h.store.GetTemplate(ctx, *n.TemplateID)
+		if err != nil || tpl == nil || tpl.UpdatedAt.After(sent) {
+			return false
+		}
+	}
+	return h.newsRender.HasLink(d, n, c, tpl, dest)
 }
 
 func (h *NewsletterHandler) UnsubscribeShow(w http.ResponseWriter, r *http.Request) {
@@ -659,7 +757,7 @@ func (h *NewsletterHandler) ViewInBrowser(w http.ResponseWriter, r *http.Request
 	if n != nil && n.TemplateID != nil {
 		tpl, _ = h.store.GetTemplate(r.Context(), *n.TemplateID)
 	}
-	out, err := h.newsRender.Render(d, n, c, tpl)
+	out, err := h.newsRender.RenderForBrowser(d, n, c, tpl)
 	if err != nil {
 		writeHTML(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Email unavailable</title></head><body><p>This email is no longer available.</p></body></html>`)
 		return

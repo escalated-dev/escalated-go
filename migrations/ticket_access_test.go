@@ -3,6 +3,7 @@ package migrations_test
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,5 +146,55 @@ func TestSnoozeColumnsUpgradeAndRoundTrip(t *testing.T) {
 	due, err := s.ListSnoozedDueBefore(ctx, until.Add(time.Minute))
 	if err != nil || len(due) != 1 || due[0].ID != ticket.ID {
 		t.Fatalf("due: %v %v", due, err)
+	}
+}
+
+// Every package table is found under the configured prefix, whether the query
+// has the default prefix or already the configured one.
+func TestQueriesFindEveryTableWithAnyPrefix(t *testing.T) {
+	db := testdb.Open(t)
+	list, migrate := `SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'escalated_%'`, migrations.MigrateSQLite
+	if testdb.Driver(t) == "postgres" {
+		list, migrate = `SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'escalated_%'`, migrations.Migrate
+	}
+	rows, err := db.Query(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, strings.TrimPrefix(name, "escalated_"))
+	}
+	if err := rows.Close(); err != nil || len(tables) == 0 {
+		t.Fatalf("%d tables: %v", len(tables), err)
+	}
+	for _, prefix := range []string{"desk_", "esc", "escalated_desk_", "escalated_side_"} {
+		if err := migrate(db, prefix); err != nil {
+			t.Fatal(err)
+		}
+		policy, err := ticketaccess.New(db, prefix, ticketaccess.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, err := policy.ForUser(context.Background(), ticketaccess.User{ID: "1", Admin: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, table := range tables {
+			// Only the table with the configured prefix has this column.
+			if _, err := db.Exec("ALTER TABLE " + prefix + table + " ADD COLUMN ours INTEGER"); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"escalated_" + table, prefix + table} {
+				var n int
+				if err := ticketaccess.QueryRowContext(ctx, db, "SELECT COUNT(ours) FROM "+name).Scan(&n); err != nil {
+					t.Errorf("prefix %s, %s: %v", prefix, name, err)
+				}
+			}
+		}
 	}
 }

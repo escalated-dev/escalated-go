@@ -373,6 +373,13 @@ type Config struct {
 	// attachment, so nothing is written to an unknown place.
 	ImportAttachmentStorage services.ImportAttachmentStorage
 
+	// AttachmentFiles deletes the files of attachments that data retention
+	// purges; email.LocalFileStorage does, and so does any storage with a
+	// Delete method (services.AttachmentDeleter). Set it to the storage that
+	// holds your attachments. Nil uses ImportAttachmentStorage when it can
+	// delete; otherwise the rows are purged and the files are left to you.
+	AttachmentFiles services.AttachmentDeleter
+
 	// ImportAttachmentMaxBytes caps one imported attachment. Zero uses
 	// Laravel's live-upload limit, 10240 KB.
 	ImportAttachmentMaxBytes int64

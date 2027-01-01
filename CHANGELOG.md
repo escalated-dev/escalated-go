@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- A newsletter can be edited only while it is a draft or scheduled. Editing or scheduling a scheduled one needs `newsletters.send`, not only `newsletters.manage`.
+- With roles & permissions on, an API token cannot be given to someone who holds permissions its maker lacks, or be widened that way later. A change of abilities is refused with 409 when they were changed meanwhile.
+- SAML sign-in finishes only in the browser that started it, through the new route `/sso/complete`. People must start on the same host name as the base URL. Sign-in started at the identity provider works as before where it is allowed.
+- `services.Broadcaster` without an authorization function refuses `ticket`, `chat` and `agent` channels, and `user.<id>` for anyone but that user. A host that mounts the broadcaster and passes no function must now pass one to use those channels. Nothing changes where ticket access is restricted, or where a function is passed.
+- Tracked newsletter links are signed. Links in mail already sent keep working when the newsletter contains the address and its template has not changed since; any other address shows a short page instead of redirecting.
+- With roles & permissions on, applying a macro on the ticket screen needs the permission for each of its actions, as the staff API already asks. A refused macro changes nothing.
+- `POST /agent/tickets/{ticketId}/macros/{macroId}/apply` answers 404 for a macro that is neither shared nor the agent's own, and records the agent as the author of its replies and notes. `GET /agent/macros` and `GET /agent/canned-responses` now list the agent's own too.
+- Side conversations and ticket links can be answered, closed or removed only through their own ticket. Another ticket's gives 404.
+- With roles & permissions on, or with `Config.StaffPermissions`, the permissions for a status change, a bulk action and an internal reply are decided from the same fields the request is handled with, whatever its content type and the letter case of the field names. A public reply always needs `reply.create`.
+
+### Fixed
+
+- The data retention purge also deletes attachment files, unless another attachment uses the same file. Set the new optional `Config.AttachmentFiles` to a storage with a `Delete` method. Without it, `Config.ImportAttachmentStorage` is used if it has one (`email.LocalFileStorage` now does), and otherwise files stay as before. A file that cannot be deleted keeps its record, and its ticket, for the next run. `Migrate` adds an index on the attachment path, which takes a moment on a very large table.
+- Merging a ticket moves the attachments of its replies along with them. They stayed on the merged ticket, so the data retention purge of that ticket deleted attachments still in use. The purge now also keeps those left by earlier merges and puts them on the ticket their reply is on.
+- A newsletter starts sending only together with its deliveries. After a database error half way it could be marked as sent although nobody, or only some, got it; now it stays scheduled (or a draft, for "send now") and the next run tries again. One newsletter that cannot be started no longer holds up the mail of the others.
+- A newsletter paused after too many bounces is no longer mailed to the rest of its list, and two dispatcher runs at the same time no longer send the same mail twice. Each mail is claimed right before it is sent, so this also holds for a batch that takes longer than the claim timeout.
+- With a `Config.TablePrefix` other than `escalated_`, canned responses, macros, knowledge base articles and categories, agent capacity, outbound webhooks and the other pages that did not follow it (automations, workflows, escalation rules, satisfaction ratings, side conversations, ticket links) now use the tables with that prefix. Parts of them read or wrote the `escalated_` tables, which failed or mixed with another install in the same database.
+- Transferring a chat to an agent together with a department checks whether that agent can open the ticket in the new department, not in the one it leaves. The note about the transfer is also kept when the agent who made it is not in the new department, and a transfer that fails half way leaves both the chat and its ticket as they were.
+- Newsletter previews, test mails and the browser page link directly to the address instead of through a tracking link.
+
 ## [0.2.20] - 2026-12-29
 
 ### Security

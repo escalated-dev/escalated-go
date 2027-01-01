@@ -23,7 +23,8 @@ type SSOHandler struct {
 	Users *access.SSOUsers
 	// SignIn signs the user in on the host's session (SSOOptions.SignIn).
 	SignIn func(http.ResponseWriter, *http.Request, models.UserID) error
-	// Key seals the OAuth state cookie.
+	// Key seals the OAuth state cookie and the link that finishes a SAML
+	// sign-in.
 	Key []byte
 	// RedirectTo is where people land after signing in; empty picks the
 	// agent dashboard or admin reports from Owner.
@@ -60,7 +61,11 @@ func (h *SSOHandler) Login(w http.ResponseWriter, r *http.Request) {
 	)
 	switch h.SSO.Provider(ctx) {
 	case access.ProviderSAML:
-		to, err = h.SSO.SAMLLoginURL(ctx)
+		var id string
+		if to, id, err = h.SSO.SAMLStart(ctx); err == nil {
+			h.dropSAMLCookies(w, r)
+			http.SetCookie(w, h.namedCookie(r, access.SAMLCookie(id), "1", int((access.SAMLRequestTTL+access.SAMLHandoffTTL).Seconds())))
+		}
 	case access.ProviderOAuth:
 		var state, verifier, sealed string
 		to, state, verifier, err = h.SSO.OAuthStart(ctx)
@@ -99,7 +104,10 @@ func (h *SSOHandler) Metadata(w http.ResponseWriter, r *http.Request) {
 }
 
 // ACS handles POST /sso/saml/acs (escalated.sso.saml.acs). The IdP posts
-// here cross-site; the signed, single-use assertion authenticates it.
+// here cross-site; the signed, single-use assertion authenticates it. That
+// POST carries no SameSite=Lax cookie, so Complete signs in, in the browser
+// that started the sign-in. A response the IdP sent unasked
+// (AllowIdPInitiated) answers no request and signs in here.
 func (h *SSOHandler) ACS(w http.ResponseWriter, r *http.Request) {
 	if !h.requireProvider(w, r, access.ProviderSAML) {
 		return
@@ -108,9 +116,58 @@ func (h *SSOHandler) ACS(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, err)
 		return
 	}
+	id, requestID, err := h.SSO.ValidateSAMLRequest(r.Context(), r.PostForm.Get("SAMLResponse"))
+	if err != nil {
+		h.refuse(w, err)
+		return
+	}
+	if requestID == "" {
+		h.signIn(w, r, func(context.Context) (access.Identity, error) { return id, nil })
+		return
+	}
+	token, err := h.SSO.SealSAML(h.Key, requestID, id)
+	if err != nil {
+		h.refuse(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, h.Pages.path("/sso/complete")+"?token="+url.QueryEscape(token), http.StatusSeeOther)
+}
+
+// Complete handles GET /sso/complete (escalated.sso.complete): the second
+// half of a SAML sign-in, only in the browser that started it.
+func (h *SSOHandler) Complete(w http.ResponseWriter, r *http.Request) {
+	if !h.requireProvider(w, r, access.ProviderSAML) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	h.signIn(w, r, func(ctx context.Context) (access.Identity, error) {
-		return h.SSO.ValidateSAML(ctx, r.PostForm.Get("SAMLResponse"))
+		return h.SSO.OpenSAML(ctx, h.Key, r.URL.Query().Get("token"), func(requestID string) bool {
+			name := access.SAMLCookie(requestID)
+			if _, err := r.Cookie(name); err != nil {
+				return false
+			}
+			http.SetCookie(w, h.namedCookie(r, name, "", -1))
+			return true
+		})
 	})
+}
+
+// dropSAMLCookies forgets the sign-ins this browser left open once there are
+// several, so their cookies cannot pile up.
+func (h *SSOHandler) dropSAMLCookies(w http.ResponseWriter, r *http.Request) {
+	var open []string
+	for _, c := range r.Cookies() {
+		if strings.HasPrefix(c.Name, access.SAMLCookiePrefix) {
+			open = append(open, c.Name)
+		}
+	}
+	if len(open) < 10 {
+		return
+	}
+	for _, name := range open {
+		http.SetCookie(w, h.namedCookie(r, name, "", -1))
+	}
 }
 
 // OAuthCallback handles GET /sso/oauth/callback
@@ -203,9 +260,13 @@ func (h *SSOHandler) refuse(w http.ResponseWriter, err error) {
 }
 
 func (h *SSOHandler) cookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return h.namedCookie(r, oauthCookie, value, maxAge)
+}
+
+func (h *SSOHandler) namedCookie(r *http.Request, name, value string, maxAge int) *http.Cookie {
 	path := h.Pages.path("/sso")
 	return &http.Cookie{
-		Name:     oauthCookie,
+		Name:     name,
 		Value:    value,
 		Path:     path,
 		MaxAge:   maxAge,
