@@ -217,6 +217,7 @@ func TestLinkKeyGivesUpOnAStalledDatabase(t *testing.T) {
 		t.Error("tried again at once")
 	}
 	store.linkKeyAt = time.Time{}
+	linkKeyTimeout = 10 * time.Second // the database answers now, if slowly
 	if len(store.LinkKey()) != 64 {
 		t.Error("no key once the database answers")
 	}
