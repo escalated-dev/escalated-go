@@ -442,11 +442,15 @@ func TestPurgesAtOnceDoNotLeaveASharedFile(t *testing.T) {
 	files := &fakeFiles{files: map[string]bool{"/shared": true}}
 	f.rs.WithFiles(files)
 
+	// One connection for the other purge and one for this, whose database has
+	// a stricter default.
+	f.db.SetMaxOpenConns(2)
 	other, err := f.db.Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = other.Rollback() }()
+	f.exec(`SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL REPEATABLE READ`)
 	for _, q := range []string{"SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "DELETE FROM escalated_attachments WHERE storage_path = $1 AND id = " + strconv.FormatInt(first, 10)} {
 		if _, err := other.Exec(q, "/shared"); err != nil {
 			t.Fatal(err)
@@ -460,10 +464,18 @@ func TestPurgesAtOnceDoNotLeaveASharedFile(t *testing.T) {
 		}
 		done <- err
 	}()
-	select {
-	case err := <-done:
-		t.Errorf("did not wait for the other purge: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	for waiting, end := 0, time.Now().Add(10*time.Second); waiting == 0; {
+		select {
+		case err := <-done:
+			t.Fatalf("did not wait for the other purge: %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Now().After(end) {
+			t.Fatal("the purge neither waits nor ends")
+		}
+		if err := other.QueryRow(`SELECT COUNT(1) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := other.Commit(); err != nil {
 		t.Fatal(err)
