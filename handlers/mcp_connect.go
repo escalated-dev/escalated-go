@@ -54,8 +54,8 @@ func (h *MCPConnectHandler) Index(w http.ResponseWriter, r *http.Request) {
 	props := map[string]any{
 		"mcp_url":             MCPEndpointURL(r, h.BaseURL, h.Pages.RoutePrefix),
 		"tokens":              rows,
-		"create_url":          h.Pages.path("/agent/ai-assistants/tokens"),
-		"revoke_url_template": h.Pages.path("/agent/ai-assistants/tokens/__ID__"),
+		"create_url":          h.Pages.path(r, "/agent/ai-assistants/tokens"),
+		"revoke_url_template": h.Pages.path(r, "/agent/ai-assistants/tokens/__ID__"),
 		"settings": map[string]any{
 			"allow_customer_replies": h.Settings.AllowCustomerReplies(r.Context()),
 			"allow_ticket_updates":   h.Settings.AllowTicketUpdates(r.Context()),
@@ -141,7 +141,7 @@ func (h *MCPConnectHandler) Destroy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.Pages.path("/agent/ai-assistants"))
+		backTo(w, r, h.Pages.path(r, "/agent/ai-assistants"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Token revoked."})

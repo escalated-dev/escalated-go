@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 	"github.com/escalated-dev/escalated-go/store"
@@ -30,12 +31,12 @@ const (
 	notificationsMaxPage = 50
 )
 
-func (h *AgentPanelHandler) agentTickets() string {
+func (h *AgentPanelHandler) agentTickets(r *http.Request) string {
 	prefix := h.RoutePrefix
 	if prefix == "" {
 		prefix = "/escalated"
 	}
-	return prefix + "/agent/tickets"
+	return mountpath.Base(r.Context()) + prefix + "/agent/tickets"
 }
 
 // Status handles PUT/POST /agent/status (escalated.agent.status) with
@@ -50,7 +51,7 @@ func (h *AgentPanelHandler) Status(w http.ResponseWriter, r *http.Request) {
 	status := strings.TrimSpace(in.Get("status"))
 	if !services.ValidAgentStatus(status) {
 		validationErrors(w, r, map[string]string{"status": "The selected status is invalid."}, func(errs map[string]string) {
-			backTo(w, r, h.agentTickets())
+			backTo(w, r, h.agentTickets(r))
 		})
 		return
 	}
@@ -59,7 +60,7 @@ func (h *AgentPanelHandler) Status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.agentTickets())
+		backTo(w, r, h.agentTickets(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Status updated.", "agent_status": status})
@@ -109,7 +110,7 @@ func (h *AgentPanelHandler) KBSearch(w http.ResponseWriter, r *http.Request) {
 			"id":         a["id"],
 			"title":      a["title"],
 			"excerpt":    articleExcerpt(body),
-			"url":        absoluteURL(r, h.prefix()+"/kb/"+slug),
+			"url":        absoluteURL(r, h.prefix(r)+"/kb/"+slug),
 			"category":   a["category"],
 			"updated_at": a["updated_at"],
 		})
@@ -117,11 +118,11 @@ func (h *AgentPanelHandler) KBSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
-func (h *AgentPanelHandler) prefix() string {
+func (h *AgentPanelHandler) prefix(r *http.Request) string {
 	if h.RoutePrefix == "" {
-		return "/escalated"
+		return mountpath.Base(r.Context()) + "/escalated"
 	}
-	return h.RoutePrefix
+	return mountpath.Base(r.Context()) + h.RoutePrefix
 }
 
 // absoluteURL is path on the request's own origin.
@@ -233,18 +234,18 @@ func (h *AgentHandler) mark(w http.ResponseWriter, r *http.Request, unread bool)
 		}
 	}
 	if isInertia(r) {
-		backTo(w, r, h.agentTicketURL(t))
+		backTo(w, r, h.agentTicketURL(r, t))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"is_unread": unread})
 }
 
-func (h *AgentHandler) agentTicketURL(t *models.Ticket) string {
+func (h *AgentHandler) agentTicketURL(r *http.Request, t *models.Ticket) string {
 	prefix := h.RoutePrefix
 	if prefix == "" {
 		prefix = "/escalated"
 	}
-	return prefix + "/agent/tickets/" + t.Reference
+	return mountpath.Base(r.Context()) + prefix + "/agent/tickets/" + t.Reference
 }
 
 // withPanelFields adds is_unread and the requester's presence to each list

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 )
 
 // NavigationItem is one entry of the admin menu (escalated.navigation, ADR
@@ -109,7 +111,7 @@ func (e *Escalated) AdminNavigation(r *http.Request) []NavigationItem {
 		return items
 	}
 
-	path := requestPath(r)
+	path, base := requestPath(r), mountpath.Base(r.Context())
 	have, gated := e.permissionsFor(r)
 	routes := e.RouteList()
 	standalone := e.standaloneAdmin()
@@ -151,14 +153,14 @@ func (e *Escalated) AdminNavigation(r *http.Request) []NavigationItem {
 			Key:      item.key,
 			Label:    item.label,
 			Route:    route,
-			URL:      url,
+			URL:      base + url,
 			Icon:     item.key,
 			Position: item.position,
 			Active:   activePath(path, url),
 			Children: []NavigationChild{},
 		})
 	}
-	items = append(items, e.pluginNavigation(r, path)...)
+	items = append(items, e.pluginNavigation(r, base+path)...)
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Position < items[j].Position })
 	return items
 }

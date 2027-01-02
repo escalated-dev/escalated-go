@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/escalated-dev/escalated-go/actions"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 )
@@ -26,7 +27,7 @@ func (h *AgentHandler) showURL(r *http.Request, t *models.Ticket) string {
 	if isAdminTicketPath(r) {
 		surface = "/admin/tickets/"
 	}
-	return prefix + surface + url.PathEscape(t.Reference)
+	return mountpath.Base(r.Context()) + prefix + surface + url.PathEscape(t.Reference)
 }
 
 // done ends a successful write.
@@ -605,6 +606,7 @@ func (h *AgentHandler) Bulk(w http.ResponseWriter, r *http.Request) {
 		if prefix == "" {
 			prefix = "/escalated"
 		}
+		prefix = mountpath.Base(r.Context()) + prefix
 		index := prefix + "/agent/tickets"
 		if isAdminTicketPath(r) {
 			index = prefix + "/admin/tickets"

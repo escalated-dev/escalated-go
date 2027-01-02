@@ -43,7 +43,7 @@ const keyAgainMessage = "Enter the API key again when you change the server it i
 // (escalated.agent.tickets.ai.suggest-reply): {draft}.
 func (h *AIAssistHandler) SuggestReply(w http.ResponseWriter, r *http.Request) {
 	h.ticketAnswer(w, r, "suggest_reply", func(t *models.Ticket, agent ai.Agent) (map[string]string, error) {
-		base := absoluteURL(r, h.Pages.path("/kb/"))
+		base := absoluteURL(r, h.Pages.path(r, "/kb/"))
 		text, err := h.AI.SuggestReply(r.Context(), t, agent, func(slug string) string { return base + slug })
 		return map[string]string{"draft": text}, err
 	})
@@ -150,7 +150,9 @@ func (h *AIAssistHandler) answer(w http.ResponseWriter, r *http.Request, call fu
 
 // --- Admin > Settings > AI assist ---
 
-func (h *AIAssistHandler) settingsURL() string { return h.Pages.path("/admin/settings/ai") }
+func (h *AIAssistHandler) settingsURL(r *http.Request) string {
+	return h.Pages.path(r, "/admin/settings/ai")
+}
 
 // SettingsPage handles GET /admin/settings/ai (escalated.admin.settings.ai):
 // Escalated/Admin/Settings/AiAssist with settings, connections, drivers
@@ -300,7 +302,7 @@ func (h *AIAssistHandler) UpdateSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.settingsURL())
+		backTo(w, r, h.settingsURL(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": h.AI.Settings.All(ctx)})
@@ -337,7 +339,7 @@ func (h *AIAssistHandler) StoreConnection(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.settingsURL())
+		backTo(w, r, h.settingsURL(r))
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"connection": c.AdminRow()})
@@ -378,7 +380,7 @@ func (h *AIAssistHandler) UpdateConnection(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.settingsURL())
+		backTo(w, r, h.settingsURL(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"connection": c.AdminRow()})
@@ -404,7 +406,7 @@ func (h *AIAssistHandler) DestroyConnection(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.settingsURL())
+		backTo(w, r, h.settingsURL(r))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

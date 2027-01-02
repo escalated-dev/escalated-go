@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/ticketaccess"
@@ -570,7 +571,7 @@ func (p *AgentPanel) Notify(ctx context.Context, uid models.UserID, kind string,
 	if visible {
 		ticket = &ticketSummary{ID: t.ID, Reference: t.Reference, Subject: t.Subject}
 	}
-	_, _ = p.Broadcaster.Publish(UserChannel(uid), "notification.created", p.item(n, ticket, true))
+	_, _ = p.Broadcaster.Publish(UserChannel(uid), "notification.created", p.item(ctx, n, ticket, true))
 }
 
 func newNotificationID() string {
@@ -671,7 +672,7 @@ func (p *AgentPanel) present(ctx context.Context, list []notificationRow) []map[
 	items := make([]map[string]any, 0, len(list))
 	for _, n := range list {
 		id, hasTicket := notificationTicketID(n.Data)
-		items = append(items, p.item(n, tickets[id], hasTicket))
+		items = append(items, p.item(ctx, n, tickets[id], hasTicket))
 	}
 	return items
 }
@@ -691,7 +692,7 @@ func notificationTicketID(data map[string]any) (int64, bool) {
 // item is one feed item: {id, type, title, body, ticket, url, created_at,
 // read_at}. A notification about a ticket that is gone, or out of sight, is
 // redacted.
-func (p *AgentPanel) item(n notificationRow, ticket *ticketSummary, hasTicket bool) map[string]any {
+func (p *AgentPanel) item(ctx context.Context, n notificationRow, ticket *ticketSummary, hasTicket bool) map[string]any {
 	kind := n.Type
 	if _, ok := notificationTitles[kind]; !ok {
 		kind = "generic"
@@ -715,7 +716,7 @@ func (p *AgentPanel) item(n notificationRow, ticket *ticketSummary, hasTicket bo
 		if prefix == "" {
 			prefix = "/escalated"
 		}
-		out["url"] = prefix + "/agent/tickets/" + ticket.Reference
+		out["url"] = mountpath.Base(ctx) + prefix + "/agent/tickets/" + ticket.Reference
 	}
 	if kind == "mention" {
 		by, _ := n.Data["mentioned_by"].(string)

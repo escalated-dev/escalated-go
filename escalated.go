@@ -34,6 +34,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/ticketaccess"
 
 	"github.com/escalated-dev/escalated-go/access"
@@ -546,7 +547,7 @@ func (e *Escalated) APITokenMiddleware(next http.Handler) http.Handler {
 	endpoint := e.mcpPath()
 	mcp := e.mcpGuard().Middleware(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == endpoint {
+		if mountpath.Path(r) == endpoint {
 			mcp.ServeHTTP(w, r)
 			return
 		}

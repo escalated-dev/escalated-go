@@ -12,6 +12,7 @@ import (
 	"github.com/escalated-dev/escalated-go/access"
 	"github.com/escalated-dev/escalated-go/actions"
 	"github.com/escalated-dev/escalated-go/handlers"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/middleware"
 	"github.com/escalated-dev/escalated-go/plugins"
 	"github.com/escalated-dev/escalated-go/services"
@@ -142,6 +143,9 @@ func MountChi(r chi.Router, esc *escalated.Escalated) {
 	}
 
 	mount := r.Route(cfg.RoutePrefix, func(r chi.Router) {
+		// First: what the middleware and the links go by is the address as
+		// routed, not the request's URL (internal/mountpath).
+		r.Use(mountedChi(cfg.RoutePrefix))
 		// Outermost, so it also sees the refusals of the middleware below: an
 		// Inertia visit that ends in 403/404/419/429/500/503 gets the
 		// Escalated/Error page (docs/ui-pages.md).
@@ -722,11 +726,37 @@ func mountEmbeddedAdminChi(r chi.Router, esc *escalated.Escalated, mount chi.Rou
 		rctx := chi.NewRouteContext()
 		rctx.Routes = mount
 		rctx.RoutePath = strings.TrimPrefix(req.URL.Path, prefix)
+		if req.URL.RawPath != "" {
+			rctx.RoutePath = strings.TrimPrefix(req.URL.RawPath, prefix)
+		}
+		rctx.RouteMethod = req.Method
 		mount.ServeHTTP(w, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)))
 	}))
 	base := esc.AdminBase()
-	r.Handle(base, h)
-	r.Handle(base+"/*", h)
+	r.With(mountedEmbed(base)).Handle(base, h)
+	r.With(mountedEmbed(base)).Handle(base+"/*", h)
+}
+
+func mountedChi(prefix string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rctx := chi.RouteContext(r.Context())
+			next.ServeHTTP(w, mountpath.Chi(r, prefix, rctx.RoutePath, rctx.RouteMethod))
+		})
+	}
+}
+
+func mountedEmbed(base string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rctx := chi.RouteContext(r.Context())
+			rest := ""
+			if strings.HasSuffix(rctx.RoutePattern(), "/*") {
+				rest = "/" + rctx.URLParam("*")
+			}
+			next.ServeHTTP(w, mountpath.Chi(r, base, rest, rctx.RouteMethod))
+		})
+	}
 }
 
 // mountGuestAPIChi mounts the guest API and the mobile guest API under /api

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
@@ -31,13 +32,13 @@ func (p PageSupport) wantsPage(r *http.Request) bool {
 	return isInertia(r) || strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-// path is a path under the route prefix.
-func (p PageSupport) path(suffix string) string {
+// path is a path under the route prefix, as the browser asks for it.
+func (p PageSupport) path(r *http.Request, suffix string) string {
 	prefix := p.RoutePrefix
 	if prefix == "" {
 		prefix = "/escalated"
 	}
-	return prefix + suffix
+	return mountpath.Base(r.Context()) + prefix + suffix
 }
 
 // render renders a page, merging errs as its errors prop.

@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/escalated-dev/escalated-go/actions"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
@@ -124,12 +125,17 @@ func (h *APIHandler) ShowTicket(w http.ResponseWriter, r *http.Request) {
 
 	// Load attachments for the ticket
 	ticketAttachments, _ := h.store.GetAttachmentsByTicketID(r.Context(), id)
-	populateAttachmentURLs(ticketAttachments, "/escalated")
+	prefix := h.RoutePrefix
+	if prefix == "" {
+		prefix = "/escalated"
+	}
+	prefix = mountpath.Base(r.Context()) + prefix
+	populateAttachmentURLs(ticketAttachments, prefix)
 
 	// Attach per-reply attachments
 	for _, rpl := range replies {
 		replyAtts, _ := h.store.GetAttachmentsByReplyID(r.Context(), rpl.ID)
-		populateAttachmentURLs(replyAtts, "/escalated")
+		populateAttachmentURLs(replyAtts, prefix)
 		if len(replyAtts) > 0 {
 			rpl.Attachments = make([]models.Attachment, len(replyAtts))
 			for i, a := range replyAtts {
@@ -162,7 +168,7 @@ func (h *APIHandler) ShowTicket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	t.PopulateComputedFull(replies, opts)
-	t.CustomActions = h.customActionsFor(t, h.userID(r))
+	t.CustomActions = h.customActionsFor(r, t, h.userID(r))
 	populateTicketSubjects(r.Context(), h, t)
 
 	// The ticket payload gains custom_fields: the active ticket fields with
@@ -208,7 +214,7 @@ func apiTicketPayload(ctx context.Context, p *uiPresenter, t *models.Ticket) any
 
 // customActionsFor serializes the visible custom actions for a ticket, adding
 // url + method (pointing at the API surface).
-func (h *APIHandler) customActionsFor(t *models.Ticket, userID models.UserID) []map[string]any {
+func (h *APIHandler) customActionsFor(r *http.Request, t *models.Ticket, userID models.UserID) []map[string]any {
 	if h.Actions == nil {
 		return nil
 	}
@@ -218,7 +224,7 @@ func (h *APIHandler) customActionsFor(t *models.Ticket, userID models.UserID) []
 	}
 	out := h.Actions.ForTicket(t, userID)
 	for _, a := range out {
-		a["url"] = fmt.Sprintf("%s/api/tickets/%d/actions/%v", prefix, t.ID, a["key"])
+		a["url"] = fmt.Sprintf("%s/api/tickets/%d/actions/%v", mountpath.Base(r.Context())+prefix, t.ID, a["key"])
 		a["method"] = "post"
 	}
 	return out

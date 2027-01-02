@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 )
 
@@ -202,8 +203,8 @@ func workspaceQueue(key string, uid models.UserID) agentQueue {
 }
 
 // rememberQueue keeps the queue for the ticket page, which is opened from the list.
-func (h *AgentHandler) rememberQueue(w http.ResponseWriter, queue agentQueue) {
-	path := h.RoutePrefix
+func (h *AgentHandler) rememberQueue(w http.ResponseWriter, r *http.Request, queue agentQueue) {
+	path := mountpath.Base(r.Context()) + h.RoutePrefix
 	if path == "" {
 		path = "/"
 	}

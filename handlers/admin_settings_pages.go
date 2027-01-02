@@ -354,7 +354,7 @@ func (h *AdminHandler) databasePage(w http.ResponseWriter, r *http.Request, errs
 func (h *AdminHandler) UpdateDatabaseConnection(w http.ResponseWriter, r *http.Request) {
 	const msg = "The database connection is set in configuration (Config.DB) and cannot be changed from here."
 	if isInertia(r) {
-		backTo(w, r, h.adminURL("/settings/database"))
+		backTo(w, r, h.adminURL(r, "/settings/database"))
 		return
 	}
 	writeJSON(w, http.StatusConflict, map[string]string{"error": msg})
@@ -380,7 +380,7 @@ func (h *AdminHandler) TestDatabaseConnection(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.adminURL("/settings/database"))
+		backTo(w, r, h.adminURL(r, "/settings/database"))
 		return
 	}
 	writeJSON(w, http.StatusOK, h.describeConnection(r.Context()))
@@ -590,7 +590,7 @@ func (h *AdminHandler) saveSettings(w http.ResponseWriter, ctx context.Context, 
 // values as JSON otherwise.
 func (h *AdminHandler) settingsSaved(w http.ResponseWriter, r *http.Request, page string, current func() (any, error)) {
 	if isInertia(r) {
-		backTo(w, r, h.adminURL(page))
+		backTo(w, r, h.adminURL(r, page))
 		return
 	}
 	body, err := current()

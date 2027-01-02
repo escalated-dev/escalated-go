@@ -25,7 +25,9 @@ type EscalationHandler struct {
 	Pages PageSupport
 }
 
-func (h *EscalationHandler) indexURL() string { return h.Pages.path("/admin/escalation-rules") }
+func (h *EscalationHandler) indexURL(r *http.Request) string {
+	return h.Pages.path(r, "/admin/escalation-rules")
+}
 
 // ruleProps is a rule as the pages read it, with conditions and actions as
 // arrays.
@@ -187,7 +189,7 @@ func (h *EscalationHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	h.Pages.succeed(w, r, h.indexURL(), http.StatusCreated, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.indexURL(r), http.StatusCreated, map[string]any{"id": id})
 }
 
 // Update handles PATCH /admin/escalation-rules/{id}.
@@ -254,7 +256,7 @@ func (h *EscalationHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(sets) == 0 {
-		h.Pages.succeed(w, r, h.indexURL(), http.StatusOK, map[string]any{"id": id})
+		h.Pages.succeed(w, r, h.indexURL(r), http.StatusOK, map[string]any{"id": id})
 		return
 	}
 
@@ -267,7 +269,7 @@ func (h *EscalationHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.indexURL(), http.StatusOK, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.indexURL(r), http.StatusOK, map[string]any{"id": id})
 }
 
 // Delete handles DELETE /admin/escalation-rules/{id}.
@@ -284,7 +286,7 @@ func (h *EscalationHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.indexURL(), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.indexURL(r), http.StatusNoContent, nil)
 }
 
 // Run handles POST /admin/escalation-rules/run — manual trigger of the

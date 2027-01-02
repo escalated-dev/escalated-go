@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
@@ -66,12 +67,12 @@ type AdminHandler struct {
 	InboundSecretSet bool
 }
 
-func (h *AdminHandler) slaIndexURL() string {
+func (h *AdminHandler) slaIndexURL(r *http.Request) string {
 	prefix := h.RoutePrefix
 	if prefix == "" {
 		prefix = "/escalated"
 	}
-	return prefix + "/admin/sla-policies"
+	return mountpath.Base(r.Context()) + prefix + "/admin/sla-policies"
 }
 
 // slaFormProps are the SLA form's options (Laravel SlaPolicyController::
@@ -260,7 +261,7 @@ func (h *AdminHandler) UpdateSLAPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	h.audit(r, "updated", "sla_policy", policy.ID, old, policy)
 	if isInertia(r) {
-		seeOther(w, r, h.slaIndexURL())
+		seeOther(w, r, h.slaIndexURL(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sla_policy": policy})
@@ -366,12 +367,12 @@ func departmentProps(d *models.Department, tickets int) map[string]any {
 	}
 }
 
-func (h *AdminHandler) adminURL(suffix string) string {
+func (h *AdminHandler) adminURL(r *http.Request, suffix string) string {
 	prefix := h.RoutePrefix
 	if prefix == "" {
 		prefix = "/escalated"
 	}
-	return prefix + "/admin" + suffix
+	return mountpath.Base(r.Context()) + prefix + "/admin" + suffix
 }
 
 // pageDone ends a successful admin write: a 303 to location for a page
@@ -465,7 +466,7 @@ func (h *AdminHandler) CreateDepartment(w http.ResponseWriter, r *http.Request) 
 	}
 	h.audit(r, "created", "department", d.ID, nil, d)
 
-	h.pageDone(w, r, h.adminURL("/departments"), http.StatusCreated, map[string]any{"department": d})
+	h.pageDone(w, r, h.adminURL(r, "/departments"), http.StatusCreated, map[string]any{"department": d})
 }
 
 // UpdateDepartment handles PATCH /admin/departments/{id}
@@ -539,7 +540,7 @@ func (h *AdminHandler) UpdateDepartment(w http.ResponseWriter, r *http.Request) 
 		h.audit(r, "updated", "department", d.ID, oldValues, newValues)
 	}
 
-	h.pageDone(w, r, h.adminURL("/departments"), http.StatusOK, map[string]any{"department": d})
+	h.pageDone(w, r, h.adminURL(r, "/departments"), http.StatusOK, map[string]any{"department": d})
 }
 
 // DeleteDepartment handles DELETE /admin/departments/{id}
@@ -557,7 +558,7 @@ func (h *AdminHandler) DeleteDepartment(w http.ResponseWriter, r *http.Request) 
 	if old != nil {
 		h.audit(r, "deleted", "department", id, old, nil)
 	}
-	h.pageDone(w, r, h.adminURL("/departments"), http.StatusOK, map[string]string{"status": "deleted"})
+	h.pageDone(w, r, h.adminURL(r, "/departments"), http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 // --- Tags ---
@@ -635,7 +636,7 @@ func (h *AdminHandler) UpdateTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.audit(r, "updated", "tag", t.ID, old, t)
-	h.pageDone(w, r, h.adminURL("/tags"), http.StatusOK, map[string]any{"tag": t})
+	h.pageDone(w, r, h.adminURL(r, "/tags"), http.StatusOK, map[string]any{"tag": t})
 }
 
 // CreateTag handles POST /admin/tags
@@ -665,7 +666,7 @@ func (h *AdminHandler) CreateTag(w http.ResponseWriter, r *http.Request) {
 	}
 	h.audit(r, "created", "tag", t.ID, nil, t)
 
-	h.pageDone(w, r, h.adminURL("/tags"), http.StatusCreated, map[string]any{"tag": t})
+	h.pageDone(w, r, h.adminURL(r, "/tags"), http.StatusCreated, map[string]any{"tag": t})
 }
 
 // DeleteTag handles DELETE /admin/tags/{id}
@@ -683,7 +684,7 @@ func (h *AdminHandler) DeleteTag(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		h.audit(r, "deleted", "tag", id, old, nil)
 	}
-	h.pageDone(w, r, h.adminURL("/tags"), http.StatusOK, map[string]string{"status": "deleted"})
+	h.pageDone(w, r, h.adminURL(r, "/tags"), http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 // --- SLA Policies ---
@@ -737,7 +738,7 @@ func (h *AdminHandler) CreateSLAPolicy(w http.ResponseWriter, r *http.Request) {
 	h.audit(r, "created", "sla_policy", in.ID, nil, in)
 
 	if isInertia(r) {
-		seeOther(w, r, h.slaIndexURL())
+		seeOther(w, r, h.slaIndexURL(r))
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"sla_policy": in})
@@ -759,7 +760,7 @@ func (h *AdminHandler) DeleteSLAPolicy(w http.ResponseWriter, r *http.Request) {
 		h.audit(r, "deleted", "sla_policy", id, old, nil)
 	}
 	if isInertia(r) {
-		seeOther(w, r, h.slaIndexURL())
+		seeOther(w, r, h.slaIndexURL(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
@@ -912,7 +913,7 @@ func (h *AdminHandler) UpdatePublicTicketsSettings(w http.ResponseWriter, r *htt
 	}
 
 	if isInertia(r) {
-		backTo(w, r, h.adminURL("/settings/public-tickets"))
+		backTo(w, r, h.adminURL(r, "/settings/public-tickets"))
 		return
 	}
 	h.publicTicketsSettings(w, r, false, nil)

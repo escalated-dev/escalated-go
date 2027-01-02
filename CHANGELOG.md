@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Two-factor, roles & permissions, API tokens, the MCP endpoint and the embedded admin go by the route the router matched, on chi and on the standard router. They now also cover installs mounted inside a chi sub-router, or behind a chi middleware that tidies the address (`CleanPath`, `StripSlashes`, `URLFormat`). If you mount Escalated that way and use two-factor or roles & permissions, update: staff who have not passed the challenge, or lack a permission, are now refused. `AccessMiddleware`, used outside the routers, finds the route prefix below a path of the host's too.
+
+### Fixed
+
+- Links, redirects and cookies follow the path Escalated is mounted under, such as `/app` with a chi sub-router or `http.StripPrefix`: the pages' route list, paginators, the two-factor pages, the admin menu, and the addresses given to MCP clients and the browser extension. `BaseURL` settings are used as before and have to include that path.
+- The embedded admin also works inside a chi sub-router, and its paginators keep the embedded address.
+- Attachment links in the ticket API use `Config.RoutePrefix` instead of always `/escalated`.
+
 ## [0.2.21] - 2027-01-01
 
 ### Security

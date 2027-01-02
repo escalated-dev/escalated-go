@@ -6,6 +6,7 @@ import (
 	escalated "github.com/escalated-dev/escalated-go"
 	"github.com/escalated-dev/escalated-go/access"
 	"github.com/escalated-dev/escalated-go/handlers"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/middleware"
 	"github.com/escalated-dev/escalated-go/plugins"
 	"github.com/escalated-dev/escalated-go/services"
@@ -50,12 +51,15 @@ func MountStdlib(mux *http.ServeMux, esc *escalated.Escalated) {
 	if esc.Config.UIEnabled {
 		pages = middleware.InertiaErrorPage(esc.Renderer, prefix, middleware.ErrorPageDebug(esc.Config.Debug))(pages)
 	}
+	// What the middleware and the links go by is the address as routed, not
+	// the one the host's own router passes on (internal/mountpath).
+	pages = mountedStdlib(prefix, pages)
 	mux.Handle(prefix+"/", pages)
 	if esc.Embedding() {
 		// The admin under the embed prefix: the host's middleware, then the
 		// mount above at the standalone admin path.
-		embeddedAdmin := esc.EmbeddedAdminHandler(pages)
 		base := esc.AdminBase()
+		embeddedAdmin := mountedStdlib(base, esc.EmbeddedAdminHandler(pages))
 		mux.Handle(base, embeddedAdmin)
 		mux.Handle(base+"/", embeddedAdmin)
 	}
@@ -69,6 +73,12 @@ func MountStdlib(mux *http.ServeMux, esc *escalated.Escalated) {
 		mux.HandleFunc("GET "+prefix+"/widget/embed.js", handlers.WidgetScript)
 		mux.Handle(prefix+"/widget/", stack.wrap(widget))
 	}
+}
+
+func mountedStdlib(prefix string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, mountpath.Stdlib(r, prefix))
+	})
 }
 
 func mountStdlib(mux *http.ServeMux, esc *escalated.Escalated, guestLimit *middleware.GuestRateLimiter) *services.TicketService {

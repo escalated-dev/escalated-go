@@ -10,9 +10,11 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
@@ -47,8 +49,8 @@ func (e *Enforcer) Middleware(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path, ok := strings.CutPrefix(r.URL.Path, e.Prefix)
-		if !ok || !Governed(path) || (!e.Features.RolesPermissions && !strings.HasPrefix(normalize(path), "/api/")) {
+		method, routes := mountpath.Routes(r, e.Prefix)
+		if !slices.ContainsFunc(routes, e.guards) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -60,7 +62,7 @@ func (e *Enforcer) Middleware(next http.Handler) http.Handler {
 			forbid(w, r, "Unauthorized.")
 			return
 		}
-		required, ok, err := e.required(r, path)
+		required, ok, err := e.required(r, method, routes)
 		if err != nil {
 			http.Error(w, "invalid input", http.StatusBadRequest)
 			return
@@ -95,6 +97,11 @@ func (e *Enforcer) Middleware(next http.Handler) http.Handler {
 	})
 }
 
+// guards reports whether the enforcer decides about the route.
+func (e *Enforcer) guards(route string) bool {
+	return Governed(route) && (e.Features.RolesPermissions || strings.HasPrefix(normalize(route), "/api/"))
+}
+
 func (e *Enforcer) logf(format string, args ...any) {
 	if e.Logf != nil {
 		e.Logf(format, args...)
@@ -106,14 +113,29 @@ func (e *Enforcer) logf(format string, args ...any) {
 // required is Mapped plus what the request body decides: a bulk action's own
 // permission, ticket.close for a change to a resolved, closed or reopened
 // status, and reply.create_internal for an internal reply.
-func (e *Enforcer) required(r *http.Request, path string) ([]string, bool, error) {
-	required, ok := Mapped(r.Method, path)
+func (e *Enforcer) required(r *http.Request, method string, routes []string) ([]string, bool, error) {
+	var all []string
+	for _, route := range routes {
+		if !e.guards(route) {
+			continue
+		}
+		required, ok, err := e.requiredFor(r, method, route)
+		if !ok || err != nil {
+			return nil, ok, err
+		}
+		all = append(all, required...)
+	}
+	return dedupe(all), true, nil
+}
+
+func (e *Enforcer) requiredFor(r *http.Request, method, path string) ([]string, bool, error) {
+	required, ok := Mapped(method, path)
 	if !ok {
 		return nil, false, nil
 	}
 	route := normalize(path)
 	bulk := compile(staff + "/tickets/bulk").MatchString(route)
-	replies := r.Method == http.MethodPost && compile("/{admin,agent,api}/tickets/*/{replies,reply}").MatchString(route)
+	replies := method == http.MethodPost && compile("/{admin,agent,api}/tickets/*/{replies,reply}").MatchString(route)
 	if !bulk && !replies && !contains(required, "ticket.edit") {
 		return required, true, nil
 	}

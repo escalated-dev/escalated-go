@@ -166,7 +166,7 @@ func (h *RoleHandler) save(w http.ResponseWriter, r *http.Request, role *access.
 	if role == nil {
 		code = http.StatusCreated
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/roles"), code, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/roles"), code, map[string]any{"id": id})
 }
 
 // Destroy handles DELETE /admin/roles/{id}. System roles cannot be deleted.
@@ -177,7 +177,7 @@ func (h *RoleHandler) Destroy(w http.ResponseWriter, r *http.Request) {
 	}
 	if role.IsSystem {
 		validationErrors(w, r, map[string]string{"role": "System roles cannot be deleted."}, func(map[string]string) {
-			backTo(w, r, h.Pages.path("/admin/roles"))
+			backTo(w, r, h.Pages.path(r, "/admin/roles"))
 		})
 		return
 	}
@@ -185,7 +185,7 @@ func (h *RoleHandler) Destroy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not delete the role", http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/roles"), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/roles"), http.StatusNoContent, nil)
 }
 
 // UpdateUserRoles handles PUT /admin/users/{user}/roles: role_ids replaces
@@ -232,7 +232,7 @@ func (h *RoleHandler) UpdateUserRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.Pages.path("/admin/users"))
+		backTo(w, r, h.Pages.path(r, "/admin/users"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"role_ids": ids})
@@ -246,7 +246,7 @@ func (h *RoleHandler) usersPage(w http.ResponseWriter, r *http.Request) func(map
 			h.UsersPage(w, r, errs)
 			return
 		}
-		backTo(w, r, h.Pages.path("/admin/users"))
+		backTo(w, r, h.Pages.path(r, "/admin/users"))
 	}
 }
 

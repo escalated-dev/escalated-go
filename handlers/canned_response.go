@@ -126,7 +126,7 @@ func (h *CannedResponseHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/canned-responses"), http.StatusCreated, map[string]any{"id": c.ID})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/canned-responses"), http.StatusCreated, map[string]any{"id": c.ID})
 }
 
 // Update handles PATCH /admin/canned-responses/{id}.
@@ -171,7 +171,7 @@ func (h *CannedResponseHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/canned-responses"), http.StatusOK, map[string]any{"id": c.ID})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/canned-responses"), http.StatusOK, map[string]any{"id": c.ID})
 }
 
 // Delete handles DELETE /admin/canned-responses/{id}.
@@ -185,7 +185,7 @@ func (h *CannedResponseHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/canned-responses"), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/canned-responses"), http.StatusNoContent, nil)
 }
 
 // AgentList handles GET /agent/canned-responses — responses the agent can see.

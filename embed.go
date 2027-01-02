@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/escalated-dev/escalated-go/access"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
 
@@ -218,8 +219,8 @@ type embedKey struct{}
 type embedState struct {
 	// internal is set on the request the routers see (the standalone path).
 	internal bool
-	// original is the request's URL under the embed prefix.
-	original *url.URL
+	// path is the request's address from the embed prefix on.
+	path string
 }
 
 func embedFrom(ctx context.Context) *embedState {
@@ -236,9 +237,9 @@ func EmbeddedRequest(r *http.Request) bool {
 // embedded admin request.
 func requestPath(r *http.Request) string {
 	if s := embedFrom(r.Context()); s != nil {
-		return s.original.Path
+		return s.path
 	}
-	return r.URL.Path
+	return mountpath.Path(r)
 }
 
 // EmbeddedAdminHandler serves the admin under the embed prefix: the host's
@@ -250,20 +251,24 @@ func requestPath(r *http.Request) string {
 func (e *Escalated) EmbeddedAdminHandler(dispatch http.Handler) http.Handler {
 	cfg := e.Config.UI.Embed
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		internal, ok := e.StandaloneAdminPath(r.URL.Path)
+		embedded := mountpath.Path(r)
+		internal, ok := e.StandaloneAdminPath(embedded)
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		original := *r.URL
-		ctx := context.WithValue(r.Context(), embedKey{}, &embedState{internal: true, original: &original})
+		ctx := context.WithValue(r.Context(), embedKey{}, &embedState{internal: true, path: embedded})
 		if cfg.RootView != "" {
 			ctx = renderer.WithRootView(ctx, cfg.RootView)
 		}
 		in := r.WithContext(ctx)
 		u := *r.URL
-		u.Path = internal
-		u.RawPath = ""
+		u.Path, u.RawPath = internal, ""
+		if raw, ok := e.StandaloneAdminPath(mountpath.EscapedPath(r)); ok {
+			if path, err := url.PathUnescape(raw); err == nil {
+				u.Path, u.RawPath = path, raw
+			}
+		}
 		in.URL = &u
 		// The renderer's root view lists the admin menu.
 		in = in.WithContext(renderer.WithViewData(in.Context(), "escalatedNavigation", func() any { return e.AdminNavigation(in) }))
@@ -303,7 +308,7 @@ func (e *Escalated) EmbedRouting(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s := embedFrom(r.Context()); s == nil || !s.internal {
-			if _, moved := e.embeddedAdminURL(r.URL.Path); moved {
+			if _, moved := e.embeddedAdminURL(mountpath.Path(r)); moved {
 				http.NotFound(w, r)
 				return
 			}
@@ -325,11 +330,16 @@ func (e *Escalated) rewriteLocation(r *http.Request, location string) string {
 	if err != nil || (u.Host != "" && u.Host != r.Host) {
 		return location
 	}
-	embedded, ok := e.embeddedAdminURL(u.Path)
-	if !ok {
+	base, err := url.PathUnescape(mountpath.Base(r.Context()))
+	if err != nil {
 		return location
 	}
-	u.Path = embedded
+	path, under := strings.CutPrefix(u.Path, base)
+	embedded, ok := e.embeddedAdminURL(path)
+	if !under || !ok {
+		return location
+	}
+	u.Path = base + embedded
 	u.RawPath = ""
 	return u.String()
 }
@@ -394,7 +404,7 @@ func (e *Escalated) embedProp(r *http.Request) map[string]any {
 		"mode":            cfg.Mode,
 		"layout":          layout,
 		"route":           route,
-		"base_url":        e.AdminBase(),
+		"base_url":        mountpath.Base(r.Context()) + e.AdminBase(),
 		"allowed_origins": origins,
 	}
 }

@@ -65,7 +65,9 @@ func customFieldProps(f *models.CustomField) map[string]any {
 	}
 }
 
-func (h *AdminHandler) customFieldsIndexURL() string { return h.adminURL("/custom-fields") }
+func (h *AdminHandler) customFieldsIndexURL(r *http.Request) string {
+	return h.adminURL(r, "/custom-fields")
+}
 
 // ListCustomFields renders Escalated/Admin/CustomFields/Index
 // (GET /admin/custom-fields).
@@ -297,7 +299,7 @@ func (h *AdminHandler) StoreCustomField(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.audit(r, "created", "custom_field", f.ID, nil, customFieldProps(f))
-	h.pageDone(w, r, h.customFieldsIndexURL(), http.StatusCreated, map[string]any{"message": "Custom field created.", "field": customFieldProps(f)})
+	h.pageDone(w, r, h.customFieldsIndexURL(r), http.StatusCreated, map[string]any{"message": "Custom field created.", "field": customFieldProps(f)})
 }
 
 // UpdateCustomField handles PUT/PATCH /admin/custom-fields/{id}
@@ -322,7 +324,7 @@ func (h *AdminHandler) UpdateCustomField(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.audit(r, "updated", "custom_field", f.ID, customFieldProps(&old), customFieldProps(f))
-	h.pageDone(w, r, h.customFieldsIndexURL(), http.StatusOK, map[string]any{"message": "Custom field updated.", "field": customFieldProps(f)})
+	h.pageDone(w, r, h.customFieldsIndexURL(r), http.StatusOK, map[string]any{"message": "Custom field updated.", "field": customFieldProps(f)})
 }
 
 // DeleteCustomField handles DELETE /admin/custom-fields/{id}
@@ -337,7 +339,7 @@ func (h *AdminHandler) DeleteCustomField(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	h.audit(r, "deleted", "custom_field", f.ID, customFieldProps(f), nil)
-	h.pageDone(w, r, h.customFieldsIndexURL(), http.StatusOK, map[string]any{"message": "Custom field deleted."})
+	h.pageDone(w, r, h.customFieldsIndexURL(r), http.StatusOK, map[string]any{"message": "Custom field deleted."})
 }
 
 // ReorderCustomFields handles POST /admin/custom-fields/reorder
@@ -393,7 +395,7 @@ func (h *AdminHandler) ReorderCustomFields(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.customFieldsIndexURL())
+		backTo(w, r, h.customFieldsIndexURL(r))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Fields reordered."})
@@ -426,7 +428,9 @@ func customRecordProps(rec *models.CustomObjectRecord) map[string]any {
 	}
 }
 
-func (h *AdminHandler) customObjectsIndexURL() string { return h.adminURL("/custom-objects") }
+func (h *AdminHandler) customObjectsIndexURL(r *http.Request) string {
+	return h.adminURL(r, "/custom-objects")
+}
 
 // ListCustomObjects renders Escalated/Admin/CustomObjects/Index
 // (GET /admin/custom-objects).
@@ -605,11 +609,11 @@ func (h *AdminHandler) saveCustomObject(w http.ResponseWriter, r *http.Request, 
 	}
 	if creating {
 		h.audit(r, "created", "custom_object", o.ID, nil, customObjectProps(o, schema))
-		h.pageDone(w, r, h.customObjectsIndexURL(), http.StatusCreated, map[string]any{"message": "Custom object created.", "object": customObjectProps(o, schema)})
+		h.pageDone(w, r, h.customObjectsIndexURL(r), http.StatusCreated, map[string]any{"message": "Custom object created.", "object": customObjectProps(o, schema)})
 		return
 	}
 	h.audit(r, "updated", "custom_object", o.ID, customObjectProps(old, oldSchema), customObjectProps(o, schema))
-	h.pageDone(w, r, h.customObjectsIndexURL(), http.StatusOK, map[string]any{"message": "Custom object updated.", "object": customObjectProps(o, schema)})
+	h.pageDone(w, r, h.customObjectsIndexURL(r), http.StatusOK, map[string]any{"message": "Custom object updated.", "object": customObjectProps(o, schema)})
 }
 
 // StoreCustomObject handles POST /admin/custom-objects
@@ -645,7 +649,7 @@ func (h *AdminHandler) DeleteCustomObject(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.audit(r, "deleted", "custom_object", o.ID, customObjectProps(o, schema), nil)
-	h.pageDone(w, r, h.customObjectsIndexURL(), http.StatusOK, map[string]any{"message": "Custom object deleted."})
+	h.pageDone(w, r, h.customObjectsIndexURL(r), http.StatusOK, map[string]any{"message": "Custom object deleted."})
 }
 
 func (h *AdminHandler) renderCustomObjectRecords(w http.ResponseWriter, r *http.Request, svc *services.CustomFieldService, o *models.CustomObject, schema []services.ObjectField, errs map[string]string) {
@@ -675,8 +679,8 @@ func (h *AdminHandler) CustomObjectRecords(w http.ResponseWriter, r *http.Reques
 	h.renderCustomObjectRecords(w, r, svc, o, schema, nil)
 }
 
-func (h *AdminHandler) recordsURL(o *models.CustomObject) string {
-	return h.adminURL("/custom-objects/" + strconv.FormatInt(o.ID, 10) + "/records")
+func (h *AdminHandler) recordsURL(r *http.Request, o *models.CustomObject) string {
+	return h.adminURL(r, "/custom-objects/"+strconv.FormatInt(o.ID, 10)+"/records")
 }
 
 // recordData reads the record's data (required, an object) and validates it
@@ -731,7 +735,7 @@ func (h *AdminHandler) writeRecord(w http.ResponseWriter, r *http.Request, rec *
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.recordsURL(o))
+		backTo(w, r, h.recordsURL(r, o))
 		return
 	}
 	code := http.StatusOK
@@ -780,7 +784,7 @@ func (h *AdminHandler) DeleteCustomObjectRecord(w http.ResponseWriter, r *http.R
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.recordsURL(o))
+		backTo(w, r, h.recordsURL(r, o))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"message": "Record deleted."})

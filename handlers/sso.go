@@ -131,7 +131,7 @@ func (h *SSOHandler) ACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, h.Pages.path("/sso/complete")+"?token="+url.QueryEscape(token), http.StatusSeeOther)
+	http.Redirect(w, r, h.Pages.path(r, "/sso/complete")+"?token="+url.QueryEscape(token), http.StatusSeeOther)
 }
 
 // Complete handles GET /sso/complete (escalated.sso.complete): the second
@@ -232,10 +232,11 @@ func (h *SSOHandler) signIn(w http.ResponseWriter, r *http.Request, identify fun
 		return
 	}
 	log.Printf("escalated SSO: signed in user %s through %s", uid, h.SSO.Provider(ctx))
-	http.Redirect(w, r, h.home(ctx, uid), http.StatusSeeOther)
+	http.Redirect(w, r, h.home(r, uid), http.StatusSeeOther)
 }
 
-func (h *SSOHandler) home(ctx context.Context, uid models.UserID) string {
+func (h *SSOHandler) home(r *http.Request, uid models.UserID) string {
+	ctx := r.Context()
 	if h.RedirectTo != "" {
 		return h.RedirectTo
 	}
@@ -243,14 +244,14 @@ func (h *SSOHandler) home(ctx context.Context, uid models.UserID) string {
 		if owner, err := h.Owner(ctx, uid); err == nil && owner != nil {
 			switch {
 			case owner.IsAgent:
-				return h.Pages.path("/agent")
+				return h.Pages.path(r, "/agent")
 			case owner.IsAdmin:
-				return h.Pages.path("/admin/reports")
+				return h.Pages.path(r, "/admin/reports")
 			}
-			return h.Pages.path("")
+			return h.Pages.path(r, "")
 		}
 	}
-	return h.Pages.path("/agent")
+	return h.Pages.path(r, "/agent")
 }
 
 // refuse answers every refusal the same generic way and logs the reason.
@@ -264,7 +265,7 @@ func (h *SSOHandler) cookie(r *http.Request, value string, maxAge int) *http.Coo
 }
 
 func (h *SSOHandler) namedCookie(r *http.Request, name, value string, maxAge int) *http.Cookie {
-	path := h.Pages.path("/sso")
+	path := h.Pages.path(r, "/sso")
 	return &http.Cookie{
 		Name:     name,
 		Value:    value,
@@ -375,7 +376,7 @@ func (h *SSOHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isInertia(r) {
-		backTo(w, r, h.Pages.path("/admin/settings/sso"))
+		backTo(w, r, h.Pages.path(r, "/admin/settings/sso"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

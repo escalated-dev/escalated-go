@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 	"github.com/escalated-dev/escalated-go/store"
@@ -86,7 +87,7 @@ func (h *TicketMergeHandler) Merge(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"message": "The merge failed."})
 	case isInertia(r):
 		// A page visit goes back (Laravel back()), else to the target.
-		backTo(w, r, strings.TrimSuffix(r.URL.Path, "/"+key+"/merge")+"/"+url.PathEscape(ref))
+		backTo(w, r, strings.TrimSuffix(mountpath.Base(r.Context())+mountpath.Path(r), "/"+key+"/merge")+"/"+url.PathEscape(ref))
 	default:
 		writeJSON(w, http.StatusOK, map[string]string{"message": "Ticket merged into " + ref + ".", "target_reference": ref})
 	}

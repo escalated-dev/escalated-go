@@ -138,7 +138,7 @@ func (h *WorkflowHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	h.Pages.succeed(w, r, h.Pages.path("/admin/workflows"), http.StatusCreated, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/workflows"), http.StatusCreated, map[string]any{"id": id})
 }
 
 // nextPosition is one past the highest position.
@@ -221,7 +221,7 @@ func (h *WorkflowHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(sets) == 0 {
-		h.Pages.succeed(w, r, h.Pages.path("/admin/workflows"), http.StatusOK, map[string]any{"id": id})
+		h.Pages.succeed(w, r, h.Pages.path(r, "/admin/workflows"), http.StatusOK, map[string]any{"id": id})
 		return
 	}
 
@@ -234,7 +234,7 @@ func (h *WorkflowHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/workflows"), http.StatusOK, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/workflows"), http.StatusOK, map[string]any{"id": id})
 }
 
 // Delete handles DELETE /admin/workflows/{id}. Its execution logs are removed too.
@@ -253,7 +253,7 @@ func (h *WorkflowHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/workflows"), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/workflows"), http.StatusNoContent, nil)
 }
 
 // workflowLogRow is the serialized shape of one escalated_workflow_logs row.
@@ -281,7 +281,7 @@ func (h *WorkflowHandler) Logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Pages.wantsPage(r) {
-		http.Redirect(w, r, h.Pages.path("/admin/workflows/logs?workflow="+strconv.FormatInt(id, 10)), http.StatusFound)
+		http.Redirect(w, r, h.Pages.path(r, "/admin/workflows/logs?workflow="+strconv.FormatInt(id, 10)), http.StatusFound)
 		return
 	}
 

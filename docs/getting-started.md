@@ -76,6 +76,8 @@ func main() {
 }
 ```
 
+You can also mount it under a path of your own, inside a chi sub-router or (with the standard library) behind `http.StripPrefix`. Links, redirects and cookies follow that path. Settings that hold a full address, such as `Notifications.BaseURL`, have to include it.
+
 ## Quick Start with Standard Library
 
 ```go

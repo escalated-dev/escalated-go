@@ -191,7 +191,7 @@ func (h *TwoFactorHandler) Disable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.Pages.path(access.EnrolmentPath))
+		backTo(w, r, h.Pages.path(r, access.EnrolmentPath))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -268,7 +268,7 @@ func (h *TwoFactorHandler) Challenge(w http.ResponseWriter, r *http.Request) {
 
 func (h *TwoFactorHandler) challenge(w http.ResponseWriter, r *http.Request, errs map[string]string) {
 	h.Pages.render(w, r, challengePage, map[string]any{
-		"action": h.Pages.path(access.ChallengePath),
+		"action": h.Pages.path(r, access.ChallengePath),
 		"error":  "",
 	}, errs)
 }
@@ -342,9 +342,9 @@ func (h *TwoFactorHandler) intended(w http.ResponseWriter, r *http.Request) stri
 		return to
 	}
 	if h.IsAgent != nil && h.IsAgent(r) {
-		return h.Pages.path("/agent")
+		return h.Pages.path(r, "/agent")
 	}
-	return h.Pages.path("/admin/reports")
+	return h.Pages.path(r, "/admin/reports")
 }
 
 func (h *TwoFactorHandler) fail(w http.ResponseWriter, what string, err error) {

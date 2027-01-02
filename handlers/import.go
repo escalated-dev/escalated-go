@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
@@ -42,19 +43,19 @@ type ImportHandler struct {
 	CookiePath string
 }
 
-func (h *ImportHandler) base() string {
+func (h *ImportHandler) base(r *http.Request) string {
 	prefix := h.RoutePrefix
 	if prefix == "" {
 		prefix = "/escalated"
 	}
-	return prefix + "/admin/import"
+	return mountpath.Base(r.Context()) + prefix + "/admin/import"
 }
 
-func (h *ImportHandler) cookiePath() string {
+func (h *ImportHandler) cookiePath(r *http.Request) string {
 	if h.CookiePath != "" {
-		return h.CookiePath
+		return mountpath.Base(r.Context()) + h.CookiePath
 	}
-	return h.base()
+	return h.base(r)
 }
 
 func (h *ImportHandler) ready(w http.ResponseWriter) bool {
@@ -158,7 +159,7 @@ func (h *ImportHandler) cookieName(a services.ImportAdapter) string {
 
 func (h *ImportHandler) setCredentials(w http.ResponseWriter, r *http.Request, a services.ImportAdapter, sealed string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name: h.cookieName(a), Value: sealed, Path: h.cookiePath(), MaxAge: maxAge,
+		Name: h.cookieName(a), Value: sealed, Path: h.cookiePath(r), MaxAge: maxAge,
 		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -206,7 +207,7 @@ func (h *ImportHandler) testConnection(w http.ResponseWriter, r *http.Request, p
 }
 
 func (h *ImportHandler) toConnect(w http.ResponseWriter, r *http.Request, a services.ImportAdapter) {
-	seeOther(w, r, h.base()+"/"+a.Name()+"/connect")
+	seeOther(w, r, h.base(r)+"/"+a.Name()+"/connect")
 }
 
 func (h *ImportHandler) mapping(w http.ResponseWriter, r *http.Request, platform string) {
@@ -281,7 +282,7 @@ func (h *ImportHandler) start(w http.ResponseWriter, r *http.Request, platform s
 	// The job holds them now, sealed.
 	h.setCredentials(w, r, a, "", -1)
 	h.Svc.Queue(job.ID)
-	seeOther(w, r, h.base()+"/progress/"+job.ID)
+	seeOther(w, r, h.base(r)+"/progress/"+job.ID)
 }
 
 func (h *ImportHandler) job(w http.ResponseWriter, r *http.Request, id string) *services.ImportJob {
@@ -356,7 +357,7 @@ func (h *ImportHandler) control(w http.ResponseWriter, r *http.Request, action, 
 			return
 		}
 	}
-	seeOther(w, r, h.base()+"/progress/"+job.ID)
+	seeOther(w, r, h.base(r)+"/progress/"+job.ID)
 }
 
 // importJobProps is the job as the screens read it, as Laravel's

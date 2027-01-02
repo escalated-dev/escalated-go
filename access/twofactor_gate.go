@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 )
 
@@ -65,8 +67,8 @@ func (g *TwoFactorGate) Middleware(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path, ok := strings.CutPrefix(r.URL.Path, g.Prefix)
-		if !ok || !Governed(path) || (g.IsToken != nil && g.IsToken(r)) {
+		_, routes := mountpath.Routes(r, g.Prefix)
+		if !slices.ContainsFunc(routes, Governed) || (g.IsToken != nil && g.IsToken(r)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -89,7 +91,10 @@ func (g *TwoFactorGate) Middleware(next http.Handler) http.Handler {
 			g.deny(w, r, ChallengePath, "Two-factor authentication is required.")
 			return
 		}
-		enrolling := normalize(path) == EnrolmentPath || strings.HasPrefix(normalize(path), EnrolmentPath+"/")
+		enrolling := !slices.ContainsFunc(routes, func(route string) bool {
+			route = normalize(route)
+			return route != EnrolmentPath && !strings.HasPrefix(route, EnrolmentPath+"/")
+		})
 		if !enrolling && g.Required != nil && g.Required(r) && g.IsStaff != nil && g.IsStaff(r) {
 			g.deny(w, r, EnrolmentPath, "Set up two-factor authentication to continue.")
 			return
@@ -110,7 +115,7 @@ func (g *TwoFactorGate) deny(w http.ResponseWriter, r *http.Request, to, message
 		g.RememberIntended(w, r)
 		code = http.StatusFound
 	}
-	http.Redirect(w, r, g.Prefix+to, code)
+	http.Redirect(w, r, mountpath.Base(r.Context())+g.Prefix+to, code)
 }
 
 // Passed reports whether this session has passed the challenge for uid.
@@ -152,7 +157,7 @@ func (g *TwoFactorGate) Forget(w http.ResponseWriter, r *http.Request) {
 // RememberIntended keeps the URL a GET asked for, to return to it after the
 // challenge.
 func (g *TwoFactorGate) RememberIntended(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, g.cookie(r, intendedCookie, r.URL.RequestURI(), 600))
+	http.SetCookie(w, g.cookie(r, intendedCookie, mountpath.RequestURI(r), 600))
 }
 
 // TakeIntended returns the remembered URL once (a local path only), or "".
@@ -186,7 +191,7 @@ func RetryAfter(wait time.Duration) string {
 func (g *TwoFactorGate) cookie(r *http.Request, name, value string, maxAge int) *http.Cookie {
 	path := g.CookiePath
 	if path == "" {
-		path = g.Prefix
+		path = mountpath.Base(r.Context()) + g.Prefix
 	}
 	if path == "" {
 		path = "/"

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
 
@@ -48,7 +49,7 @@ func (h *Handler) prefix() string {
 
 // rest is the request path below base, still percent-encoded.
 func rest(r *http.Request, base string) (string, bool) {
-	path := r.URL.EscapedPath()
+	path := mountpath.EscapedPath(r)
 	if path == base {
 		return "", true
 	}
@@ -162,13 +163,13 @@ func (h *Handler) toIndex(w http.ResponseWriter, r *http.Request, kind, message 
 	http.SetCookie(w, &http.Cookie{
 		Name:     flashCookie,
 		Value:    base64.RawURLEncoding.EncodeToString(raw),
-		Path:     h.Host.admin() + "/plugins",
+		Path:     mountpath.Base(r.Context()) + h.Host.admin() + "/plugins",
 		MaxAge:   60,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   r.TLS != nil,
 	})
-	http.Redirect(w, r, h.Host.admin()+"/plugins", http.StatusSeeOther)
+	http.Redirect(w, r, mountpath.Base(r.Context())+h.Host.admin()+"/plugins", http.StatusSeeOther)
 }
 
 func (h *Handler) takeFlash(w http.ResponseWriter, r *http.Request) map[string]string {
@@ -176,7 +177,7 @@ func (h *Handler) takeFlash(w http.ResponseWriter, r *http.Request) map[string]s
 	if err != nil {
 		return nil
 	}
-	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: "", Path: h.Host.admin() + "/plugins", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	http.SetCookie(w, &http.Cookie{Name: flashCookie, Value: "", Path: mountpath.Base(r.Context()) + h.Host.admin() + "/plugins", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
 	if err != nil {
 		return nil

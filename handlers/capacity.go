@@ -84,5 +84,5 @@ func (h *CapacityHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.Pages.succeed(w, r, h.Pages.path("/admin/capacity"), http.StatusOK, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/capacity"), http.StatusOK, map[string]any{"id": id})
 }

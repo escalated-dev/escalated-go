@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 )
@@ -78,8 +79,12 @@ func (f *formID) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func (h *ArticleHandler) articlesURL() string   { return h.Pages.path("/admin/kb-articles") }
-func (h *ArticleHandler) categoriesURL() string { return h.Pages.path("/admin/kb-categories") }
+func (h *ArticleHandler) articlesURL(r *http.Request) string {
+	return h.Pages.path(r, "/admin/kb-articles")
+}
+func (h *ArticleHandler) categoriesURL(r *http.Request) string {
+	return h.Pages.path(r, "/admin/kb-categories")
+}
 
 // categoryOptions is ArticleCategory::ordered()->get(['id', 'name']).
 func (h *ArticleHandler) categoryOptions() []map[string]any {
@@ -171,7 +176,7 @@ func (h *ArticleHandler) AdminList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.Pages.render(w, r, "Escalated/Admin/KnowledgeBase/Articles/Index", map[string]any{
-		"articles":   uiPaginator(rows, len(articles), pg, r.URL.Path),
+		"articles":   uiPaginator(rows, len(articles), pg, mountpath.Address(r)),
 		"categories": h.categoryOptions(),
 		"filters":    filters,
 	}, nil)
@@ -276,7 +281,7 @@ func (h *ArticleHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.articlesURL(), http.StatusCreated, map[string]any{"id": a.ID})
+	h.Pages.succeed(w, r, h.articlesURL(r), http.StatusCreated, map[string]any{"id": a.ID})
 }
 
 // Update handles PATCH /admin/kb/articles/{id} (and PUT/PATCH
@@ -334,7 +339,7 @@ func (h *ArticleHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.articlesURL(), http.StatusOK, map[string]any{"id": a.ID})
+	h.Pages.succeed(w, r, h.articlesURL(r), http.StatusOK, map[string]any{"id": a.ID})
 }
 
 // Delete handles DELETE /admin/kb/articles/{id} (and /admin/kb-articles/{id}).
@@ -348,7 +353,7 @@ func (h *ArticleHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.articlesURL(), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.articlesURL(r), http.StatusNoContent, nil)
 }
 
 // --- categories ---
@@ -434,7 +439,7 @@ func (h *ArticleHandler) CreateCategory(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.categoriesURL(), http.StatusCreated, map[string]any{"id": c.ID})
+	h.Pages.succeed(w, r, h.categoriesURL(r), http.StatusCreated, map[string]any{"id": c.ID})
 }
 
 // UpdateCategory handles PATCH /admin/kb/categories/{id} (and PUT/PATCH
@@ -494,7 +499,7 @@ func (h *ArticleHandler) UpdateCategory(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.categoriesURL(), http.StatusOK, map[string]any{"id": c.ID})
+	h.Pages.succeed(w, r, h.categoriesURL(r), http.StatusOK, map[string]any{"id": c.ID})
 }
 
 // DeleteCategory handles DELETE /admin/kb/categories/{id} (and
@@ -509,7 +514,7 @@ func (h *ArticleHandler) DeleteCategory(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.categoriesURL(), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.categoriesURL(r), http.StatusNoContent, nil)
 }
 
 // categoryCheck validates an optional category/parent foreign key, mirroring

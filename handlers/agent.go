@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/escalated-dev/escalated-go/actions"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
@@ -83,8 +84,8 @@ func NewAgentHandler(s store.Store, ts *services.TicketService, as *services.Ass
 }
 
 // presenter returns a page presenter for one request.
-func (h *AgentHandler) presenter() *uiPresenter {
-	p := newUIPresenter(h.store, h.Users, h.RoutePrefix)
+func (h *AgentHandler) presenter(r *http.Request) *uiPresenter {
+	p := newUIPresenter(r, h.store, h.Users, h.RoutePrefix)
 	if h.tickets != nil {
 		p.statuses = h.tickets.Statuses
 	}
@@ -102,7 +103,7 @@ func (h *AgentHandler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	uid := h.userID(r)
 	q := h.queries()
-	p := h.presenter()
+	p := h.presenter(r)
 	now := time.Now()
 	open := "status IN " + openStatuses()
 
@@ -259,7 +260,7 @@ func (h *AgentHandler) agentIndexProps(w http.ResponseWriter, r *http.Request, r
 	if !ok {
 		return nil, false
 	}
-	h.rememberQueue(w, queue)
+	h.rememberQueue(w, r, queue)
 	h.withPanelFields(r.Context(), uid, props["tickets"])
 	props["queue"] = queueProp(queue)
 	props["inbox"] = h.inboxProp(r.Context(), uid, queue, views)
@@ -300,7 +301,7 @@ func (h *AgentHandler) queueProps(w http.ResponseWriter, r *http.Request, q url.
 	}
 
 	return map[string]any{
-		"tickets":     uiPaginator(h.presenter().ticketRows(ctx, tickets), total, pg, r.URL.Path),
+		"tickets":     uiPaginator(h.presenter(r).ticketRows(ctx, tickets), total, pg, mountpath.Address(r)),
 		"filters":     queryFilters(r),
 		"departments": uiDepartments(ctx, h.store),
 		"tags":        uiTags(ctx, h.store),
@@ -387,7 +388,7 @@ func (h *AgentHandler) renderShow(w http.ResponseWriter, r *http.Request, t *mod
 			detail[k] = v
 		}
 	}
-	props["customActions"] = h.customActionsFor(t, uid, "agent")
+	props["customActions"] = h.customActionsFor(r, t, uid, "agent")
 	// Laravel Agent\TicketController::show: who the ticket can be
 	// reassigned to, and the requester's other tickets.
 	props["agents"] = h.assignableAgents(r, t)
@@ -408,7 +409,7 @@ func (h *AgentHandler) renderShow(w http.ResponseWriter, r *http.Request, t *mod
 // isAdminTicketPath reports whether the request came through the admin ticket
 // routes, which render the admin ticket pages.
 func isAdminTicketPath(r *http.Request) bool {
-	return strings.Contains(r.URL.Path, "/admin/tickets")
+	return strings.Contains(mountpath.Path(r), "/admin/tickets")
 }
 
 // agents lists the agents for the assignee controls, from the host's
@@ -446,7 +447,7 @@ func (h *AgentHandler) AdminListTickets(w http.ResponseWriter, r *http.Request) 
 // related tickets.
 func (h *AgentHandler) ticketDetail(r *http.Request, t *models.Ticket) map[string]any {
 	ctx := r.Context()
-	p := h.presenter()
+	p := h.presenter(r)
 	q := h.queries()
 	detail := p.ticketRow(ctx, t)
 	detail["description"] = t.Description
@@ -566,7 +567,7 @@ func (h *AgentHandler) ticketDetail(r *http.Request, t *models.Ticket) map[strin
 
 // customActionsFor serializes the visible custom actions for a ticket, adding
 // url + method. surface is "agent" or "api" (selects the URL prefix segment).
-func (h *AgentHandler) customActionsFor(t *models.Ticket, userID models.UserID, surface string) []map[string]any {
+func (h *AgentHandler) customActionsFor(r *http.Request, t *models.Ticket, userID models.UserID, surface string) []map[string]any {
 	if h.Actions == nil {
 		return []map[string]any{}
 	}
@@ -576,7 +577,7 @@ func (h *AgentHandler) customActionsFor(t *models.Ticket, userID models.UserID, 
 	}
 	out := h.Actions.ForTicket(t, userID)
 	for _, a := range out {
-		a["url"] = fmt.Sprintf("%s/%s/tickets/%d/actions/%v", prefix, surface, t.ID, a["key"])
+		a["url"] = fmt.Sprintf("%s/%s/tickets/%d/actions/%v", mountpath.Base(r.Context())+prefix, surface, t.ID, a["key"])
 		a["method"] = "post"
 	}
 	return out

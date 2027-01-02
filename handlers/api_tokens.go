@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 )
@@ -105,7 +106,7 @@ type APITokenAuth struct {
 func (a *APITokenAuth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		plain := bearerToken(r)
-		if plain == "" || a.Tokens == nil || (a.Applies != nil && !a.Applies(r.URL.Path)) {
+		if plain == "" || a.Tokens == nil || (a.Applies != nil && !a.Applies(mountpath.Path(r))) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -365,7 +366,7 @@ func (h *APITokenHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/api-tokens"), http.StatusOK, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/api-tokens"), http.StatusOK, map[string]any{"id": id})
 }
 
 // Destroy handles DELETE /admin/api-tokens/{id}: the token stops working.
@@ -384,7 +385,7 @@ func (h *APITokenHandler) Destroy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/api-tokens"), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/api-tokens"), http.StatusNoContent, nil)
 }
 
 func (h *APITokenHandler) owner(ctx context.Context, id models.UserID) (*APITokenOwner, error) {

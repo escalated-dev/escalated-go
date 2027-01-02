@@ -39,7 +39,7 @@ func ticketStatusProps(st *models.TicketStatus) map[string]any {
 	}
 }
 
-func (h *AdminHandler) statusesIndexURL() string { return h.adminURL("/statuses") }
+func (h *AdminHandler) statusesIndexURL(r *http.Request) string { return h.adminURL(r, "/statuses") }
 
 func (h *AdminHandler) renderStatusesIndex(w http.ResponseWriter, r *http.Request, svc *services.TicketStatusService, errs map[string]string) {
 	ctx := r.Context()
@@ -224,7 +224,7 @@ func (h *AdminHandler) StoreStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.audit(r, "created", "ticket_status", st.ID, nil, ticketStatusProps(st))
-	h.pageDone(w, r, h.statusesIndexURL(), http.StatusCreated, map[string]any{"message": "Status created.", "status": ticketStatusProps(st)})
+	h.pageDone(w, r, h.statusesIndexURL(r), http.StatusCreated, map[string]any{"message": "Status created.", "status": ticketStatusProps(st)})
 }
 
 // UpdateStatus handles PUT/PATCH /admin/statuses/{id}
@@ -251,7 +251,7 @@ func (h *AdminHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.audit(r, "updated", "ticket_status", st.ID, ticketStatusProps(&old), ticketStatusProps(st))
-	h.pageDone(w, r, h.statusesIndexURL(), http.StatusOK, map[string]any{"message": "Status updated.", "status": ticketStatusProps(st)})
+	h.pageDone(w, r, h.statusesIndexURL(r), http.StatusOK, map[string]any{"message": "Status updated.", "status": ticketStatusProps(st)})
 }
 
 // DeleteStatus handles DELETE /admin/statuses/{id}
@@ -273,5 +273,5 @@ func (h *AdminHandler) DeleteStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.audit(r, "deleted", "ticket_status", st.ID, ticketStatusProps(st), nil)
-	h.pageDone(w, r, h.statusesIndexURL(), http.StatusOK, map[string]any{"message": "Status deleted."})
+	h.pageDone(w, r, h.statusesIndexURL(r), http.StatusOK, map[string]any{"message": "Status deleted."})
 }

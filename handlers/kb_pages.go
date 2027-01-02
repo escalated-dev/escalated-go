@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/store"
@@ -165,7 +166,7 @@ func (h *KBPages) Index(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Pages.render(w, r, "Escalated/Customer/KnowledgeBase/Index", map[string]any{
 		"categories":      categories,
-		"articles":        uiPaginator(articles, total, pg, r.URL.Path),
+		"articles":        uiPaginator(articles, total, pg, mountpath.Address(r)),
 		"filters":         filters,
 		"feedbackEnabled": h.feedbackEnabled(r),
 	}, nil)
@@ -271,7 +272,7 @@ func (h *KBPages) Feedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.Pages.path("/kb/"+url.PathEscape(slug)))
+		backTo(w, r, h.Pages.path(r, "/kb/"+url.PathEscape(slug)))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
