@@ -492,7 +492,7 @@ func TestAccessMiddlewareOnItsOwnSendsStaffToTheChallengeUnderTheMount(t *testin
 	f := newUIFixture(t, twoFactorOn(true))
 	enrol(t, f.esc, uiAgent)
 	guarded := f.esc.AccessMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	for name, h := range map[string]http.Handler{"whole address": guarded, "StripPrefix": http.StripPrefix("/app", guarded)} {
+	for name, h := range map[string]http.Handler{"whole address": guarded, "StripPrefix": http.StripPrefix("/app", guarded), "StripPrefix with a slash": http.StripPrefix("/app/", guarded)} {
 		rec := newBrowser(h, uiAgent, "admin", "s1").get("/app/escalated/agent/tickets?page=2")
 		wantLocation(t, rec, name, "/app/escalated"+access.ChallengePath)
 		cookies := rec.Result().Cookies()
