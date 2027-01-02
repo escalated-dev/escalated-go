@@ -258,6 +258,7 @@ func (e *Escalated) EmbeddedAdminHandler(dispatch http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(r.Context(), embedKey{}, &embedState{internal: true, path: embedded})
+		ctx = mountpath.WithAdmin(ctx, e.AdminBase())
 		if cfg.RootView != "" {
 			ctx = renderer.WithRootView(ctx, cfg.RootView)
 		}
@@ -266,7 +267,12 @@ func (e *Escalated) EmbeddedAdminHandler(dispatch http.Handler) http.Handler {
 		u.Path, u.RawPath = internal, ""
 		if raw, ok := e.StandaloneAdminPath(mountpath.EscapedPath(r)); ok {
 			if path, err := url.PathUnescape(raw); err == nil {
-				u.Path, u.RawPath = path, raw
+				u.Path = path
+				// Only an address that has one: chi then compares it, and hands
+				// on its parameters undecoded.
+				if r.URL.RawPath != "" {
+					u.RawPath = raw
+				}
 			}
 		}
 		in.URL = &u

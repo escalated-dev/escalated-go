@@ -1,9 +1,12 @@
 package access
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +20,7 @@ import (
 // The challenge cookies. The pass mark is bound to the user and the host's
 // session id; the intended URL is a same-origin path.
 const (
+	// passCookie is the whole name at the root of a site; see passName.
 	passCookie     = "escalated_two_factor"
 	intendedCookie = "escalated_two_factor_intended"
 )
@@ -41,8 +45,9 @@ type TwoFactorGate struct {
 	// RegenerateSession, when set, gives the session a new id after a passed
 	// challenge (as Laravel's session()->regenerate()) and returns it.
 	RegenerateSession func(http.ResponseWriter, *http.Request) (string, error)
-	// CookiePath is the path of the gate's cookies. Empty is Prefix; "/"
-	// while the admin is embedded under another prefix.
+	// CookiePath is the path of the gate's cookies. Empty is Prefix, below
+	// the path the host mounted it under (where the pass cookie goes to the
+	// whole site, see Forget); "/" while the admin is embedded.
 	CookiePath string
 	// Logf reports refusals and errors. Nil uses the log package.
 	Logf func(format string, args ...any)
@@ -115,7 +120,7 @@ func (g *TwoFactorGate) deny(w http.ResponseWriter, r *http.Request, to, message
 		g.RememberIntended(w, r)
 		code = http.StatusFound
 	}
-	http.Redirect(w, r, mountpath.Base(r.Context())+g.Prefix+to, code)
+	http.Redirect(w, r, g.base(r)+g.Prefix+to, code)
 }
 
 // Passed reports whether this session has passed the challenge for uid.
@@ -123,7 +128,8 @@ func (g *TwoFactorGate) Passed(r *http.Request, uid models.UserID) bool {
 	if g.SessionID == nil {
 		return false
 	}
-	c, err := r.Cookie(passCookie)
+	name, _ := g.passName(r)
+	c, err := r.Cookie(name)
 	if err != nil {
 		return false
 	}
@@ -144,20 +150,47 @@ func (g *TwoFactorGate) MarkPassed(w http.ResponseWriter, r *http.Request, uid m
 		}
 		session = renewed
 	}
-	http.SetCookie(w, g.cookie(r, passCookie, passMark(g.Key, uid, session), 0))
+	name, path := g.passName(r)
+	http.SetCookie(w, g.cookie(r, name, path, passMark(g.Key, uid, session), 0))
 	return nil
 }
 
 // Forget clears the pass mark (for a host's logout handler; a new session
-// id already invalidates it).
+// id already invalidates it). It works from any address of the site, also
+// outside the path the package is mounted under.
 func (g *TwoFactorGate) Forget(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, g.cookie(r, passCookie, "", -1))
+	http.SetCookie(w, g.cookie(r, passCookie, g.cookiePath(""), "", -1))
+	for _, c := range r.Cookies() {
+		if mountedPass.MatchString(c.Name) {
+			http.SetCookie(w, g.cookie(r, c.Name, "/", "", -1))
+		}
+	}
+}
+
+// mountedPass is passName for a package mounted under a path.
+var mountedPass = regexp.MustCompile(`^` + passCookie + `_[0-9a-f]{16}$`)
+
+// passName is the name and path of the pass cookie. Mounted under a path of
+// the host's, the cookie goes to the whole site, so the host's logout can
+// find and clear it, and its name tells the mounts of one site apart.
+func (g *TwoFactorGate) passName(r *http.Request) (name, path string) {
+	base := g.base(r)
+	if base == "" || g.CookiePath != "" {
+		return passCookie, g.cookiePath("")
+	}
+	sum := sha256.Sum256([]byte(base))
+	return passCookie + "_" + hex.EncodeToString(sum[:8]), "/"
+}
+
+// base is the path the host mounted the package under.
+func (g *TwoFactorGate) base(r *http.Request) string {
+	return mountpath.BaseOf(r, g.Prefix, Governed)
 }
 
 // RememberIntended keeps the URL a GET asked for, to return to it after the
 // challenge.
 func (g *TwoFactorGate) RememberIntended(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, g.cookie(r, intendedCookie, mountpath.RequestURI(r), 600))
+	http.SetCookie(w, g.cookie(r, intendedCookie, g.cookiePath(g.base(r)), mountpath.RequestURI(r), 600))
 }
 
 // TakeIntended returns the remembered URL once (a local path only), or "".
@@ -166,7 +199,7 @@ func (g *TwoFactorGate) TakeIntended(w http.ResponseWriter, r *http.Request) str
 	if err != nil {
 		return ""
 	}
-	http.SetCookie(w, g.cookie(r, intendedCookie, "", -1))
+	http.SetCookie(w, g.cookie(r, intendedCookie, g.cookiePath(g.base(r)), "", -1))
 	if !strings.HasPrefix(c.Value, "/") || strings.HasPrefix(c.Value, "//") || strings.HasPrefix(c.Value, "/\\") {
 		return ""
 	}
@@ -188,14 +221,18 @@ func RetryAfter(wait time.Duration) string {
 	return strconv.Itoa(seconds)
 }
 
-func (g *TwoFactorGate) cookie(r *http.Request, name, value string, maxAge int) *http.Cookie {
-	path := g.CookiePath
-	if path == "" {
-		path = mountpath.Base(r.Context()) + g.Prefix
+// cookiePath is the path of the cookies of a package mounted under base.
+func (g *TwoFactorGate) cookiePath(base string) string {
+	if g.CookiePath != "" {
+		return g.CookiePath
 	}
-	if path == "" {
-		path = "/"
+	if path := base + g.Prefix; path != "" {
+		return path
 	}
+	return "/"
+}
+
+func (g *TwoFactorGate) cookie(r *http.Request, name, path, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{
 		Name:     name,
 		Value:    value,

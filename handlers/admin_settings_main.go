@@ -258,6 +258,6 @@ func (h *AdminHandler) settingPages(r *http.Request) []map[string]any {
 		"key":         "mcp",
 		"label":       "MCP server",
 		"description": "Let agents connect AI assistants such as Claude, Cursor or VS Code to work tickets as themselves.",
-		"url":         mountpath.Base(r.Context()) + mcpPrefix(h.RoutePrefix) + "/admin/settings/mcp",
+		"url":         mountpath.Admin(r.Context(), mcpPrefix(h.RoutePrefix)) + "/settings/mcp",
 	}}
 }

@@ -1,8 +1,11 @@
 package router_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -391,5 +394,154 @@ func TestExtensionAndMCPAddressesFollowTheMount(t *testing.T) {
 				t.Errorf("create_url %v", got)
 			}
 		})
+	}
+}
+
+// A user's id is the same however it is written in the address, and wherever
+// the admin is.
+func TestUserIDsInTheAddressAreDecodedHoweverMounted(t *testing.T) {
+	for _, m := range subPathMounts() {
+		for _, embed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, embedded %v", m.name, embed), func(t *testing.T) {
+				f := newRolesFixture(t, rolesOn(true), func(cfg *escalated.Config) {
+					if embed {
+						cfg.EmbedAdmin(escalated.EmbedConfig{})
+					}
+				})
+				h := m.build(f.esc)
+				role := f.id(t, `SELECT id FROM escalated_roles WHERE slug = ?`, "agent")
+				for written, id := range map[string]models.UserID{
+					"Jos%C3%A9":              "José",
+					"Ana%20Lin":              "Ana Lin",
+					"north%2Feast":           "north/east",
+					"Jos%C3%A9%20Lin%2Feast": "José Lin/east",
+				} {
+					rec := pageJSON(h, http.MethodPut, m.base+f.esc.AdminBase()+"/users/"+written+"/roles", `{"role_ids":[`+itoa(role)+`]}`)
+					if rec.Code != http.StatusSeeOther {
+						t.Errorf("%s: %d %s", written, rec.Code, rec.Body.String())
+					}
+					if slugs, err := f.esc.Roles().PermissionsOf(context.Background(), id); err != nil || len(slugs) == 0 {
+						t.Errorf("%s: %q has no role (%v)", written, id, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The host's own logout, outside the path the package is mounted under,
+// ends the pass. A real cookie jar: a browser goes by a cookie's path.
+func TestTheHostsLogoutForgetsThePassHoweverMounted(t *testing.T) {
+	for _, m := range subPathMounts() {
+		for _, embed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, embedded %v", m.name, embed), func(t *testing.T) {
+				f := newUIFixture(t, twoFactorOn(true), func(cfg *escalated.Config) {
+					if embed {
+						cfg.EmbedAdmin(escalated.EmbedConfig{})
+					}
+				})
+				_, codes := enrol(t, f.esc, uiAgent)
+				host := http.NewServeMux()
+				host.Handle("/", m.build(f.esc))
+				host.HandleFunc("/logout", func(w http.ResponseWriter, r *http.Request) { f.esc.TwoFactorGate().Forget(w, r) })
+				server := httptest.NewServer(host)
+				defer server.Close()
+				jar, err := cookiejar.New(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				client := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+				do := func(method, path, body string) int {
+					t.Helper()
+					r, err := http.NewRequest(method, server.URL+path, strings.NewReader(body))
+					if err != nil {
+						t.Fatal(err)
+					}
+					r.Header.Set("Content-Type", "application/json")
+					r.Header.Set("X-Inertia", "true")
+					r.Header.Set(headerUser, uiAgent)
+					r.Header.Set(headerRole, "admin")
+					r.Header.Set(headerSession, "s1")
+					res, err := client.Do(r)
+					if err != nil {
+						t.Fatal(err)
+					}
+					_ = res.Body.Close()
+					return res.StatusCode
+				}
+
+				pages := []string{m.base + f.esc.AdminBase() + "/tags", m.base + "/escalated/agent/tickets"}
+				do(http.MethodPost, m.base+"/escalated"+access.ChallengePath, `{"recovery_code":"`+codes[0]+`"}`)
+				for _, page := range pages {
+					if code := do(http.MethodGet, page, ""); code != http.StatusOK {
+						t.Errorf("%s after the challenge: %d", page, code)
+					}
+				}
+				do(http.MethodPost, "/logout", "")
+				for _, page := range pages {
+					if code := do(http.MethodGet, page, ""); code != http.StatusFound {
+						t.Errorf("%s after the logout: %d, want the challenge", page, code)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAccessMiddlewareOnItsOwnSendsStaffToTheChallengeUnderTheMount(t *testing.T) {
+	f := newUIFixture(t, twoFactorOn(true))
+	enrol(t, f.esc, uiAgent)
+	guarded := f.esc.AccessMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	for name, h := range map[string]http.Handler{"whole address": guarded, "StripPrefix": http.StripPrefix("/app", guarded)} {
+		rec := newBrowser(h, uiAgent, "admin", "s1").get("/app/escalated/agent/tickets?page=2")
+		wantLocation(t, rec, name, "/app/escalated"+access.ChallengePath)
+		cookies := rec.Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Value != "/app/escalated/agent/tickets?page=2" || cookies[0].Path != "/app/escalated" {
+			t.Errorf("%s: remembered %v", name, cookies)
+		}
+	}
+}
+
+func TestMenuLinksOfTheHostsOwnStayHoweverMounted(t *testing.T) {
+	for _, m := range subPathMounts() {
+		t.Run(m.name, func(t *testing.T) {
+			f := newUIFixture(t, func(cfg *escalated.Config) {
+				cfg.RouteOverrides = map[string]escalated.NamedRoute{"escalated.admin.reports": {URI: "company/reports"}}
+				cfg.EmbedAdmin(escalated.EmbedConfig{})
+			})
+			admin := m.base + f.esc.AdminBase()
+			page := visit(t, m.build(f.esc), admin+"/tags", uiAgent, "admin")
+			for _, item := range sharedEscalated(t, page)["navigation"].([]any) {
+				item := item.(map[string]any)
+				if item["key"] == "reports" && item["url"] != "/company/reports" {
+					t.Errorf("reports: %v", item["url"])
+				}
+				if item["key"] == "tags" && (item["url"] != admin+"/tags" || item["active"] != true) {
+					t.Errorf("tags: %v", item)
+				}
+			}
+		})
+	}
+}
+
+func TestMCPSettingsLinksFollowTheAdmin(t *testing.T) {
+	for _, m := range subPathMounts() {
+		for _, embed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, embedded %v", m.name, embed), func(t *testing.T) {
+				f := newMCPFixture(t, true, func(cfg *escalated.Config) {
+					if embed {
+						cfg.EmbedAdmin(escalated.EmbedConfig{})
+					}
+				})
+				h, want := m.build(f.esc), m.base+f.esc.AdminBase()+"/settings/mcp"
+				page := visit(t, h, m.base+f.esc.AdminBase()+"/settings", uiAgent, "admin")
+				if got := first(t, list(t, page.Props, "setting_pages"), "setting_pages")["url"]; got != want {
+					t.Errorf("the link is %v, want %s", got, want)
+				}
+				if got := visit(t, h, want, uiAgent, "admin").Props["update_url"]; got != want {
+					t.Errorf("update_url is %v, want %s", got, want)
+				}
+			})
+		}
 	}
 }

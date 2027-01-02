@@ -151,7 +151,9 @@ id**. So:
   called after a passed challenge, as Laravel's `session()->regenerate()`, and
   the pass is bound to the id it returns.
 - `esc.TwoFactorGate().Forget(w, r)` clears the cookie, for your logout
-  handler.
+  handler, at whatever address that is. If you mount Escalated under a path
+  such as `/app`, the cookie is named `escalated_two_factor_<id of the path>`
+  and its `Path` is `/`, so your logout can find it.
 
 ### What it enforces
 

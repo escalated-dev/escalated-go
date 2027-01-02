@@ -53,3 +53,23 @@ func TestBaseIsAlwaysAPathOnThisSite(t *testing.T) {
 		}
 	}
 }
+
+func TestBaseOfARequestOutsideTheRouters(t *testing.T) {
+	staff := func(route string) bool { return strings.HasPrefix(route, "/agent") }
+	for address, want := range map[string]string{
+		"/support/agent":               "",
+		"/app/support/agent":           "/app",
+		"/support/app/support/agent/1": "/support/app",
+		"/app/support/two-factor":      "/app",
+		"/logout":                      "",
+		"/supported/agent":             "",
+		"//example.org/support/agent":  "/example.org",
+		"/a b/support/agent":           "/a%20b",
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.URL.Path, r.RequestURI = address, ""
+		if got := BaseOf(r, "/support", staff); got != want {
+			t.Errorf("%s: %q, want %q", address, got, want)
+		}
+	}
+}

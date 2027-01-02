@@ -30,6 +30,9 @@ type Info struct {
 	// routes are Path and, where the router compares undecoded text,
 	// Escaped, both below the prefix.
 	routes []string
+	// literal is whether the router compared undecoded text, and so hands on
+	// undecoded route parameters.
+	literal bool
 }
 
 // Chi records a request routed by a chi router at prefix: routed is the
@@ -62,7 +65,7 @@ func with(r *http.Request, prefix, rest, method string, literal bool) *http.Requ
 	if method == "" {
 		method = r.Method
 	}
-	in := &Info{Path: prefix + decoded, Escaped: prefix + rest, Method: method, routes: []string{decoded}}
+	in := &Info{Path: prefix + decoded, Escaped: prefix + rest, Method: method, routes: []string{decoded}, literal: literal}
 	if literal && rest != decoded {
 		in.routes = append(in.routes, rest)
 	}
@@ -139,6 +142,53 @@ func Base(ctx context.Context) string {
 	return ""
 }
 
+// BaseOf is Base, also for a request outside the routers: what the address
+// has in front of prefix. Where the prefix occurs more than once, it is the
+// first place that is followed by a route match accepts.
+func BaseOf(r *http.Request, prefix string, match func(route string) bool) string {
+	if in := from(r.Context()); in != nil {
+		return in.Base
+	}
+	found := occurrences(r, prefix)
+	if len(found) == 0 {
+		return ""
+	}
+	first := found[0]
+	for _, o := range found {
+		if match(o.route) {
+			first = o
+			break
+		}
+	}
+	return (&url.URL{Path: unescape(removed(r)) + first.before}).EscapedPath()
+}
+
+// Param is a route parameter's value, decoded whichever text the router
+// compared.
+func Param(r *http.Request, value string) string {
+	if in := from(r.Context()); in != nil && in.literal {
+		return unescape(value)
+	}
+	return value
+}
+
+type adminKey struct{}
+
+// WithAdmin records on an embedded admin request where the admin is
+// (Escalated.AdminBase), for the links on its pages.
+func WithAdmin(ctx context.Context, admin string) context.Context {
+	return context.WithValue(ctx, adminKey{}, admin)
+}
+
+// Admin is the address of the admin for a link on an admin page: under
+// prefix, or where it is embedded.
+func Admin(ctx context.Context, prefix string) string {
+	if admin, ok := ctx.Value(adminKey{}).(string); ok {
+		return Base(ctx) + admin
+	}
+	return Base(ctx) + prefix + "/admin"
+}
+
 // Path is the request's address from the route prefix on.
 func Path(r *http.Request) string {
 	if in := from(r.Context()); in != nil {
@@ -160,7 +210,7 @@ func Address(r *http.Request) string {
 	if in := from(r.Context()); in != nil {
 		return in.Address
 	}
-	return r.URL.EscapedPath()
+	return removed(r) + r.URL.EscapedPath()
 }
 
 // RequestURI is Address with the query.
@@ -179,23 +229,35 @@ func Routes(r *http.Request, prefix string) (string, []string) {
 	if in := from(r.Context()); in != nil {
 		return in.Method, in.routes
 	}
+	var routes []string
+	for _, o := range occurrences(r, prefix) {
+		routes = append(routes, o.route)
+	}
+	return r.Method, routes
+}
+
+// occurrence is a place in the address where the prefix occurs.
+type occurrence struct{ before, route string }
+
+func occurrences(r *http.Request, prefix string) []occurrence {
 	prefix = strings.TrimRight(prefix, "/")
 	address := clean(r.URL.Path)
 	if strings.HasSuffix(r.URL.Path, "/") && address != "/" {
 		address += "/"
 	}
 	if prefix == "" {
-		return r.Method, []string{address}
+		return []occurrence{{route: address}}
 	}
-	var routes []string
+	var found []occurrence
 	for at := 0; ; {
 		i := strings.Index(address[at:], prefix)
 		if i < 0 {
-			return r.Method, routes
+			return found
 		}
+		before := address[:at+i]
 		at += i + len(prefix)
 		if rest := address[at:]; rest == "" || rest[0] == '/' {
-			routes = append(routes, rest)
+			found = append(found, occurrence{before: before, route: rest})
 		}
 	}
 }

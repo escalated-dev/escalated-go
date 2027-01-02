@@ -127,7 +127,7 @@ func (h *MCPSettingsHandler) render(w http.ResponseWriter, r *http.Request, errs
 		"settings":    h.Settings.All(r.Context()),
 		"mcp_url":     MCPEndpointURL(r, h.BaseURL, h.Pages.RoutePrefix),
 		"connect_url": h.Pages.path(r, "/agent/ai-assistants"),
-		"update_url":  h.Pages.path(r, "/admin/settings/mcp"),
+		"update_url":  mountpath.Admin(r.Context(), mcpPrefix(h.Pages.RoutePrefix)) + "/settings/mcp",
 	}
 	if !h.Pages.wantsPage(r) {
 		writeJSON(w, http.StatusOK, props)
