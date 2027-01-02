@@ -279,8 +279,8 @@ func (in businessHoursInput) apply(s *models.BusinessSchedule) map[string]string
 	return errs
 }
 
-func (h *AdminHandler) businessHoursIndexURL() string {
-	return h.adminURL("/business-hours")
+func (h *AdminHandler) businessHoursIndexURL(r *http.Request) string {
+	return h.adminURL(r, "/business-hours")
 }
 
 // StoreBusinessHours handles POST /admin/business-hours
@@ -305,7 +305,7 @@ func (h *AdminHandler) StoreBusinessHours(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.audit(r, "created", "business_schedule", s.ID, nil, s)
-	h.pageDone(w, r, h.businessHoursIndexURL(), http.StatusCreated, map[string]any{"schedule": businessScheduleProps(s)})
+	h.pageDone(w, r, h.businessHoursIndexURL(r), http.StatusCreated, map[string]any{"schedule": businessScheduleProps(s)})
 }
 
 // UpdateBusinessHours handles PUT/PATCH /admin/business-hours/{id}
@@ -331,7 +331,7 @@ func (h *AdminHandler) UpdateBusinessHours(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.audit(r, "updated", "business_schedule", s.ID, old, s)
-	h.pageDone(w, r, h.businessHoursIndexURL(), http.StatusOK, map[string]any{"schedule": businessScheduleProps(s)})
+	h.pageDone(w, r, h.businessHoursIndexURL(r), http.StatusOK, map[string]any{"schedule": businessScheduleProps(s)})
 }
 
 // DeleteBusinessHours handles DELETE /admin/business-hours/{id}
@@ -347,7 +347,7 @@ func (h *AdminHandler) DeleteBusinessHours(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.audit(r, "deleted", "business_schedule", s.ID, s, nil)
-	h.pageDone(w, r, h.businessHoursIndexURL(), http.StatusOK, map[string]string{"status": "deleted"})
+	h.pageDone(w, r, h.businessHoursIndexURL(r), http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 // scheduleReference reads a business_schedule_id sent with an SLA policy or

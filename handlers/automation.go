@@ -58,7 +58,9 @@ func automationProps(a models.Automation) map[string]any {
 	}
 }
 
-func (h *AutomationHandler) indexURL() string { return h.Pages.path("/admin/automations") }
+func (h *AutomationHandler) indexURL(r *http.Request) string {
+	return h.Pages.path(r, "/admin/automations")
+}
 
 // find loads one automation, or nil.
 func (h *AutomationHandler) find(r *http.Request, id int64) (*models.Automation, error) {
@@ -232,7 +234,7 @@ func (h *AutomationHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	h.Pages.succeed(w, r, h.indexURL(), http.StatusCreated, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.indexURL(r), http.StatusCreated, map[string]any{"id": id})
 }
 
 // Update handles PATCH /admin/automations/{id}.
@@ -294,7 +296,7 @@ func (h *AutomationHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(sets) == 0 {
-		h.Pages.succeed(w, r, h.indexURL(), http.StatusOK, map[string]any{"id": id})
+		h.Pages.succeed(w, r, h.indexURL(r), http.StatusOK, map[string]any{"id": id})
 		return
 	}
 
@@ -307,7 +309,7 @@ func (h *AutomationHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.indexURL(), http.StatusOK, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.indexURL(r), http.StatusOK, map[string]any{"id": id})
 }
 
 // Delete handles DELETE /admin/automations/{id}.
@@ -324,7 +326,7 @@ func (h *AutomationHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.indexURL(), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.indexURL(r), http.StatusNoContent, nil)
 }
 
 // Run handles POST /admin/automations/run — manual trigger of the runner

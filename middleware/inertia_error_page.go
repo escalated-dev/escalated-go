@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strings"
+
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 )
 
 // ErrorPageComponent is the shared frontend's refusal and failure screen.
@@ -51,7 +53,7 @@ func InertiaErrorPage(pages PageRenderer, prefix string, opts ...ErrorPageOption
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("X-Inertia") == "" || !isErrorPagePath(r.URL.Path, prefix) {
+			if r.Header.Get("X-Inertia") == "" || !isErrorPagePath(mountpath.Path(r), prefix) {
 				next.ServeHTTP(w, r)
 				return
 			}

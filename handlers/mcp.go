@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 	"github.com/escalated-dev/escalated-go/store"
@@ -449,5 +450,5 @@ func (c *mcpCall) url(path string) string {
 	if base := strings.TrimRight(strings.TrimSpace(c.h.BaseURL), "/"); base != "" {
 		return base + full
 	}
-	return absoluteURL(c.r, full)
+	return absoluteURL(c.r, mountpath.Base(c.r.Context())+full)
 }

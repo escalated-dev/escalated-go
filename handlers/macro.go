@@ -163,7 +163,7 @@ func (h *MacroHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/macros"), http.StatusCreated, map[string]any{"id": m.ID})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/macros"), http.StatusCreated, map[string]any{"id": m.ID})
 }
 
 // Update handles PATCH /admin/macros/{id}.
@@ -212,7 +212,7 @@ func (h *MacroHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/macros"), http.StatusOK, map[string]any{"id": m.ID})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/macros"), http.StatusOK, map[string]any{"id": m.ID})
 }
 
 // Delete handles DELETE /admin/macros/{id}.
@@ -226,7 +226,7 @@ func (h *MacroHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/macros"), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/macros"), http.StatusNoContent, nil)
 }
 
 // AgentList handles GET /agent/macros — list visible to the current agent.

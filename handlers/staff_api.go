@@ -52,7 +52,7 @@ func (h *APIHandler) ValidateStaff(host *AuthHandler, enabled bool) http.Handler
 			return
 		}
 		token := id.Token
-		user := h.presenter().staff(r.Context(), &token.UserID)
+		user := h.presenter(r).staff(r.Context(), &token.UserID)
 		writeJSON(w, 200, map[string]any{"user": user, "abilities": token.Abilities, "is_agent": id.Agent(), "is_admin": id.Admin(), "token_name": token.Name, "expires_at": token.ExpiresAt})
 	}
 }
@@ -128,8 +128,8 @@ func (h *APIHandler) staffTicket(w http.ResponseWriter, r *http.Request) *models
 	return t
 }
 
-func (h *APIHandler) presenter() *uiPresenter {
-	p := newUIPresenter(h.store, h.Users, h.RoutePrefix)
+func (h *APIHandler) presenter(r *http.Request) *uiPresenter {
+	p := newUIPresenter(r, h.store, h.Users, h.RoutePrefix)
 	if h.tickets != nil {
 		p.statuses = h.tickets.Statuses
 	}
@@ -139,7 +139,7 @@ func (h *APIHandler) presenter() *uiPresenter {
 func (h *APIHandler) staffRows(r *http.Request, tickets []*models.Ticket) []map[string]any {
 	data := make([]map[string]any, 0, len(tickets))
 	for _, t := range tickets {
-		data = append(data, h.staffRow(r.Context(), t))
+		data = append(data, h.staffRow(r, t))
 	}
 	return data
 }
@@ -151,8 +151,8 @@ func staffLabel(slug string) string {
 	return strings.ToUpper(slug[:1]) + strings.ReplaceAll(slug[1:], "_", " ")
 }
 
-func (h *APIHandler) staffRow(ctx context.Context, t *models.Ticket) map[string]any {
-	row := h.presenter().ticketRow(ctx, t)
+func (h *APIHandler) staffRow(r *http.Request, t *models.Ticket) map[string]any {
+	row := h.presenter(r).ticketRow(r.Context(), t)
 	row["status_label"] = staffLabel(uiStatus(t.Status))
 	row["priority_label"] = staffLabel(uiPriority(t.Priority))
 	row["sla_breached"] = firstResponseBreached(t) || resolutionBreached(t)
@@ -164,8 +164,8 @@ func (h *APIHandler) staffRow(ctx context.Context, t *models.Ticket) map[string]
 
 func (h *APIHandler) staffDetail(r *http.Request, t *models.Ticket, replies []*models.Reply, activities []*models.Activity) map[string]any {
 	ctx := r.Context()
-	row := h.staffRow(ctx, t)
-	p := h.presenter()
+	row := h.staffRow(r, t)
+	p := h.presenter(r)
 	req := p.requester(ctx, t)
 	req["kind"], req["id"] = "guest", nil
 	if t.RequesterID != nil {
@@ -183,7 +183,7 @@ func (h *APIHandler) staffDetail(r *http.Request, t *models.Ticket, replies []*m
 	q := uiQueries{DB: h.DB, Prefix: h.Prefix}
 	row["followers_count"] = q.followersCount(ctx, t.ID)
 	row["is_following"] = q.isFollowing(ctx, t.ID, h.userID(r))
-	actions := h.customActionsFor(t, h.userID(r))
+	actions := h.customActionsFor(r, t, h.userID(r))
 	if actions == nil {
 		actions = []map[string]any{}
 	}

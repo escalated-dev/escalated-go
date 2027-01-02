@@ -141,7 +141,7 @@ func (h *APIHandler) StaffReply(w http.ResponseWriter, r *http.Request) {
 		staffError(w, 500)
 		return
 	}
-	writeJSON(w, 201, map[string]any{"data": h.presenter().staffReply(r.Context(), t, reply)})
+	writeJSON(w, 201, map[string]any{"data": h.presenter(r).staffReply(r.Context(), t, reply)})
 }
 
 func (h *APIHandler) StaffAssign(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/services/email"
 )
 
@@ -188,7 +189,7 @@ func (h *AdminHandler) settingsPage(w http.ResponseWriter, r *http.Request, errs
 		"settings":           settings,
 		"supported_settings": h.supportedSettings(),
 		// Settings that have a page of their own, linked from this one.
-		"setting_pages": h.settingPages(),
+		"setting_pages": h.settingPages(r),
 	}
 	if h.Scheduler != nil {
 		props["scheduler"] = h.Scheduler(r.Context())
@@ -252,11 +253,11 @@ func (h *AdminHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 
 // settingPages are the settings pages of their own the main settings page
 // links to: {key, label, description, url}.
-func (h *AdminHandler) settingPages() []map[string]any {
+func (h *AdminHandler) settingPages(r *http.Request) []map[string]any {
 	return []map[string]any{{
 		"key":         "mcp",
 		"label":       "MCP server",
 		"description": "Let agents connect AI assistants such as Claude, Cursor or VS Code to work tickets as themselves.",
-		"url":         mcpPrefix(h.RoutePrefix) + "/admin/settings/mcp",
+		"url":         mountpath.Base(r.Context()) + mcpPrefix(h.RoutePrefix) + "/admin/settings/mcp",
 	}}
 }

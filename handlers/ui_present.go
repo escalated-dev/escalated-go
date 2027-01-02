@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 	"github.com/escalated-dev/escalated-go/store"
@@ -89,11 +91,11 @@ func (p *uiPresenter) staffStatus(ctx context.Context, t *models.Ticket, row map
 	row["status_category"] = services.StatusCategoryOf(t, custom)
 }
 
-func newUIPresenter(s store.Store, users UserLookup, routePrefix string) *uiPresenter {
+func newUIPresenter(r *http.Request, s store.Store, users UserLookup, routePrefix string) *uiPresenter {
 	if routePrefix == "" {
 		routePrefix = "/escalated"
 	}
-	return &uiPresenter{store: s, users: users, routePrefix: routePrefix}
+	return &uiPresenter{store: s, users: users, routePrefix: mountpath.Base(r.Context()) + routePrefix}
 }
 
 // uiStatus is the status slug the pages compare against ("open", "resolved").

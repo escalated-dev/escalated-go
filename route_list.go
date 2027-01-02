@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
 
@@ -399,13 +400,18 @@ func (e *Escalated) RouteList() map[string]NamedRoute {
 func (e *Escalated) RouteListMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := renderer.WithShared(r.Context(), "ziggy", func() any {
+			base := mountpath.Base(r.Context())
 			routes := map[string]any{}
 			for name, route := range e.RouteList() {
 				methods := make([]any, len(route.Methods))
 				for i, m := range route.Methods {
 					methods[i] = m
 				}
-				routes[name] = map[string]any{"uri": route.URI, "methods": methods}
+				uri := route.URI
+				if base != "" && e.mountedURI(uri) {
+					uri = strings.TrimLeft(base, "/") + "/" + uri
+				}
+				routes[name] = map[string]any{"uri": uri, "methods": methods}
 			}
 			origin := requestOrigin(r)
 			return map[string]any{
@@ -420,13 +426,26 @@ func (e *Escalated) RouteListMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// mountedURI reports whether the route is one of the package's own, which
+// move with the path the host mounted it under. A route the host names
+// outside the prefix, such as its login, does not.
+func (e *Escalated) mountedURI(uri string) bool {
+	roots := []string{strings.Trim(e.Config.RoutePrefix, "/")}
+	if e.Embedding() {
+		roots = append(roots, e.Config.UI.Embed.Prefix)
+	}
+	for _, root := range roots {
+		if uri == root || strings.HasPrefix(uri, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // requestURI is the request's path and query as the browser sent them: the
 // embedded URL on an embedded admin request.
 func requestURI(r *http.Request) string {
-	if s := embedFrom(r.Context()); s != nil {
-		return s.original.RequestURI()
-	}
-	return r.URL.RequestURI()
+	return mountpath.RequestURI(r)
 }
 
 // requestOrigin is the scheme and host the request came in on.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/escalated-dev/escalated-go/access"
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
@@ -166,7 +167,7 @@ func (h *UserHandler) render(w http.ResponseWriter, r *http.Request, users UserP
 			roleOptions = append(roleOptions, map[string]any{"id": role.ID, "name": role.Name, "slug": role.Slug})
 		}
 	}
-	paginator := uiPaginator(rows, users.Total, uiPage{Page: users.CurrentPage, PerPage: users.PerPage}, r.URL.Path)
+	paginator := uiPaginator(rows, users.Total, uiPage{Page: users.CurrentPage, PerPage: users.PerPage}, mountpath.Address(r))
 	if users.LastPage > 0 {
 		// The directory's own count of pages wins over the one derived from
 		// total, should a host page differently.
@@ -212,7 +213,7 @@ func (h *UserHandler) RenderWithErrors(w http.ResponseWriter, r *http.Request, e
 
 // back answers a role change from the page: a 303 back to the users list.
 func (h *UserHandler) back(w http.ResponseWriter, r *http.Request) {
-	fallback := strings.TrimSuffix(r.URL.Path, "/role")
+	fallback := strings.TrimSuffix(mountpath.Base(r.Context())+mountpath.Path(r), "/role")
 	if i := strings.LastIndex(fallback, "/"); i > 0 {
 		fallback = fallback[:i]
 	}

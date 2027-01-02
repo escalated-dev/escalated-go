@@ -22,7 +22,7 @@ func TestRequiredLooksUpEachBulkStatusOnce(t *testing.T) {
 		strings.NewReader(`{"action":[`+actions+`],"value":[`+repeated+`,"parked"]}`))
 	r.Header.Set("Content-Type", "application/json")
 
-	if _, ok, err := e.required(r, "/agent/tickets/bulk"); !ok || err != nil {
+	if _, ok, err := e.requiredFor(r, r.Method, "/agent/tickets/bulk"); !ok || err != nil {
 		t.Fatalf("required: ok=%v err=%v", ok, err)
 	}
 	if len(lookups) != 2 || lookups["waiting"] != 1 || lookups["parked"] != 1 {
@@ -45,7 +45,7 @@ func TestRequiredStopsLookingUpStatuses(t *testing.T) {
 		strings.NewReader(`{"action":"status","value":[`+strings.Join(values, ",")+`]}`))
 	r.Header.Set("Content-Type", "application/json")
 
-	required, ok, err := e.required(r, "/agent/tickets/bulk")
+	required, ok, err := e.requiredFor(r, r.Method, "/agent/tickets/bulk")
 	if !ok || err != nil || !slices.Contains(required, "ticket.close") {
 		t.Fatalf("required = %v, ok=%v err=%v", required, ok, err)
 	}

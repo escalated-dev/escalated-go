@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/store"
 )
 
@@ -97,7 +98,7 @@ func MCPEndpointURL(r *http.Request, baseURL, routePrefix string) string {
 	if base := strings.TrimRight(strings.TrimSpace(baseURL), "/"); base != "" {
 		return base + path
 	}
-	return absoluteURL(r, path)
+	return absoluteURL(r, mountpath.Base(r.Context())+path)
 }
 
 func mcpPrefix(routePrefix string) string {
@@ -125,8 +126,8 @@ func (h *MCPSettingsHandler) render(w http.ResponseWriter, r *http.Request, errs
 	props := map[string]any{
 		"settings":    h.Settings.All(r.Context()),
 		"mcp_url":     MCPEndpointURL(r, h.BaseURL, h.Pages.RoutePrefix),
-		"connect_url": h.Pages.path("/agent/ai-assistants"),
-		"update_url":  h.Pages.path("/admin/settings/mcp"),
+		"connect_url": h.Pages.path(r, "/agent/ai-assistants"),
+		"update_url":  h.Pages.path(r, "/admin/settings/mcp"),
 	}
 	if !h.Pages.wantsPage(r) {
 		writeJSON(w, http.StatusOK, props)
@@ -172,7 +173,7 @@ func (h *MCPSettingsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isInertia(r) {
-		backTo(w, r, h.Pages.path("/admin/settings/mcp"))
+		backTo(w, r, h.Pages.path(r, "/admin/settings/mcp"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"settings": h.Settings.All(r.Context())})

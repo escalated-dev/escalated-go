@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/services"
 )
@@ -63,6 +64,9 @@ func extensionInput(w http.ResponseWriter, r *http.Request) map[string]string {
 	return data
 }
 
+// address is the request's own, in the form of PageSupport.path.
+func address(r *http.Request) string { return mountpath.Base(r.Context()) + mountpath.Path(r) }
+
 // Protect validates the callback before any login or two-factor redirect.
 // Inertia sends X-XSRF-TOKEN from its same-origin cookie on writes.
 func (h *ExtensionHandler) Protect(next http.Handler) http.Handler {
@@ -70,7 +74,7 @@ func (h *ExtensionHandler) Protect(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, h.Pages.path("/agent/"))
+		path := strings.TrimPrefix(address(r), h.Pages.path(r, "/agent/"))
 		connect := path == "connect-extension" || path == "connect-extension/approve" || path == "connect-extension/deny"
 		if !connect && path != "browser-extensions" && !strings.HasPrefix(path, "browser-extensions/") {
 			next.ServeHTTP(w, r)
@@ -100,7 +104,7 @@ func (h *ExtensionHandler) Protect(next http.Handler) http.Handler {
 			if login == "/" {
 				login = "/login"
 			}
-			http.Redirect(w, r, login+"?return_to="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+			http.Redirect(w, r, login+"?return_to="+url.QueryEscape(mountpath.RequestURI(r)), http.StatusFound)
 			return
 		}
 		if !h.Staff(r) {
@@ -141,7 +145,7 @@ func (h *ExtensionHandler) Consent(w http.ResponseWriter, r *http.Request) {
 	}
 	name := []rune(data["client_name"])
 	client := string(name[:min(len(name), 64)])
-	page := h.Pages.path("/agent/connect-extension")
+	page := h.Pages.path(r, "/agent/connect-extension")
 	if r.Method == "GET" {
 		h.Pages.render(w, r, "Escalated/Agent/ConnectExtension", map[string]any{
 			"extension_id": id, "origin_host": id + ".chromiumapp.org", "client_name": client, "approve_url": page + "/approve", "deny_url": page + "/deny",
@@ -149,11 +153,11 @@ func (h *ExtensionHandler) Consent(w http.ResponseWriter, r *http.Request) {
 		}, nil)
 		return
 	}
-	if r.URL.Path == page+"/deny" {
+	if address(r) == page+"/deny" {
 		back("error", "access_denied")
 		return
 	}
-	if r.URL.Path != page+"/approve" {
+	if address(r) != page+"/approve" {
 		http.NotFound(w, r)
 		return
 	}
@@ -167,7 +171,7 @@ func (h *ExtensionHandler) Consent(w http.ResponseWriter, r *http.Request) {
 
 func (h *ExtensionHandler) Manage(w http.ResponseWriter, r *http.Request) {
 	user := h.Pages.currentUser(r)
-	path := h.Pages.path("/agent/browser-extensions")
+	path := h.Pages.path(r, "/agent/browser-extensions")
 	if r.Method == "DELETE" {
 		id, err := strconv.ParseInt(pathParam(r, "id"), 10, 64)
 		if err != nil {
@@ -232,7 +236,7 @@ func (h *ExtensionHandler) Meta(w http.ResponseWriter, r *http.Request) {
 		origin = absoluteURL(r, "")
 	}
 	data := map[string]any{"api_version": "1.0", "backend": "go", "features": []string{"tickets.create", "tickets.updated_since", "tickets.open_filter", "tickets.last_customer_reply_at", "tickets.macro", "macros", "canned_responses", "auth.exchange", "auth.revoke"},
-		"connect_url": origin + h.Pages.path("/agent/connect-extension"), "web_url_template": origin + h.Pages.path("/agent/tickets/{reference}")}
+		"connect_url": origin + h.Pages.path(r, "/agent/connect-extension"), "web_url_template": origin + h.Pages.path(r, "/agent/tickets/{reference}")}
 	token, err := h.Tokens.FindByPlainText(r.Context(), bearerToken(r))
 	if err != nil {
 		http.Error(w, "Unavailable", http.StatusInternalServerError)

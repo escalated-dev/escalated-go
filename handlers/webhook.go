@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/ticketaccess"
 
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
@@ -117,7 +118,7 @@ func (h *WebhookHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := res.LastInsertId()
-	h.Pages.succeed(w, r, h.Pages.path("/admin/webhooks"), http.StatusCreated, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/webhooks"), http.StatusCreated, map[string]any{"id": id})
 }
 
 // Update handles PATCH /admin/webhooks/{id}.
@@ -179,7 +180,7 @@ func (h *WebhookHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(sets) == 0 {
-		h.Pages.succeed(w, r, h.Pages.path("/admin/webhooks"), http.StatusOK, map[string]any{"id": id})
+		h.Pages.succeed(w, r, h.Pages.path(r, "/admin/webhooks"), http.StatusOK, map[string]any{"id": id})
 		return
 	}
 
@@ -192,7 +193,7 @@ func (h *WebhookHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/webhooks"), http.StatusOK, map[string]any{"id": id})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/webhooks"), http.StatusOK, map[string]any{"id": id})
 }
 
 // Delete handles DELETE /admin/webhooks/{id}. Its deliveries are removed too.
@@ -211,7 +212,7 @@ func (h *WebhookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/webhooks"), http.StatusNoContent, nil)
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/webhooks"), http.StatusNoContent, nil)
 }
 
 // Deliveries handles GET /admin/webhooks/{id}/deliveries — the delivery log.
@@ -301,7 +302,7 @@ func (h *WebhookHandler) Retry(w http.ResponseWriter, r *http.Request) {
 	go h.Dispatcher.RetryDelivery(dlv)
 
 	if h.Pages.Renderer != nil && isInertia(r) {
-		backTo(w, r, h.Pages.path("/admin/webhooks/"+strconv.FormatInt(dlv.WebhookID, 10)+"/deliveries"))
+		backTo(w, r, h.Pages.path(r, "/admin/webhooks/"+strconv.FormatInt(dlv.WebhookID, 10)+"/deliveries"))
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"retried": dlv.ID})
@@ -508,6 +509,6 @@ func (h *WebhookHandler) renderDeliveryLog(w http.ResponseWriter, r *http.Reques
 	}
 	h.Pages.render(w, r, "Escalated/Admin/Webhooks/DeliveryLog", map[string]any{
 		"webhook":    map[string]any{"id": wh.ID, "url": wh.URL, "events": webhookEvents(*wh), "active": wh.Active, "has_secret": wh.HasSecret()},
-		"deliveries": uiPaginator(rows, total, pg, r.URL.Path),
+		"deliveries": uiPaginator(rows, total, pg, mountpath.Address(r)),
 	}, nil)
 }

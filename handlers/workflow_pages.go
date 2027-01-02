@@ -273,7 +273,7 @@ func (h *WorkflowHandler) Toggle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not update the workflow", http.StatusInternalServerError)
 		return
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/workflows"), http.StatusOK, map[string]any{"id": id, "is_active": !wf.IsActive})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/workflows"), http.StatusOK, map[string]any{"id": id, "is_active": !wf.IsActive})
 }
 
 // Reorder handles POST /admin/workflows/reorder with workflow_ids (or the
@@ -293,7 +293,7 @@ func (h *WorkflowHandler) Reorder(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(ids) == 0 {
 		h.Pages.fail(w, r, http.StatusUnprocessableEntity, "workflow_ids is required", map[string]string{"workflow_ids": requiredMessage("workflow ids")}, func(map[string]string) {
-			seeOther(w, r, h.Pages.path("/admin/workflows"))
+			seeOther(w, r, h.Pages.path(r, "/admin/workflows"))
 		})
 		return
 	}
@@ -304,7 +304,7 @@ func (h *WorkflowHandler) Reorder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.Pages.succeed(w, r, h.Pages.path("/admin/workflows"), http.StatusOK, map[string]any{"success": true})
+	h.Pages.succeed(w, r, h.Pages.path(r, "/admin/workflows"), http.StatusOK, map[string]any{"success": true})
 }
 
 // LogsPage handles GET /admin/workflows/logs (escalated.admin.workflows.logs):

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/models"
 	"github.com/escalated-dev/escalated-go/renderer"
 	"github.com/escalated-dev/escalated-go/services"
@@ -52,15 +53,15 @@ var customerFilterKeys = []string{
 	"sort_by", "sort_dir",
 }
 
-func (h *CustomerHandler) presenter() *uiPresenter {
-	return newUIPresenter(h.store, h.Users, h.RoutePrefix)
+func (h *CustomerHandler) presenter(r *http.Request) *uiPresenter {
+	return newUIPresenter(r, h.store, h.Users, h.RoutePrefix)
 }
 
-func (h *CustomerHandler) routePrefix() string {
+func (h *CustomerHandler) routePrefix(r *http.Request) string {
 	if h.RoutePrefix == "" {
-		return "/escalated"
+		return mountpath.Base(r.Context()) + "/escalated"
 	}
-	return h.RoutePrefix
+	return mountpath.Base(r.Context()) + h.RoutePrefix
 }
 
 // Index renders Escalated/Customer/Index: the signed-in user's tickets as
@@ -91,7 +92,7 @@ func (h *CustomerHandler) Index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := h.presenter()
+	p := h.presenter(r)
 	rows := make([]map[string]any, 0, len(tickets))
 	for _, t := range tickets {
 		rows = append(rows, h.customerRow(r, p, t))
@@ -105,7 +106,7 @@ func (h *CustomerHandler) Index(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_ = h.renderer.Render(w, r, "Escalated/Customer/Index", map[string]any{
-		"tickets": uiPaginator(rows, total, pg, r.URL.Path),
+		"tickets": uiPaginator(rows, total, pg, mountpath.Address(r)),
 		"filters": filters,
 	})
 }
@@ -219,7 +220,7 @@ func (h *CustomerHandler) Show(w http.ResponseWriter, r *http.Request) {
 
 // customerPayload is Laravel's CustomerTicketPayload::customerWeb.
 func (h *CustomerHandler) customerPayload(r *http.Request, t *models.Ticket) map[string]any {
-	return webTicketPayload(r, h.store, h.presenter(), uiQueries{DB: h.DB, Prefix: h.TablePrefix}, t, true)
+	return webTicketPayload(r, h.store, h.presenter(r), uiQueries{DB: h.DB, Prefix: h.TablePrefix}, t, true)
 }
 
 // webTicketPayload is Laravel's CustomerTicketPayload::customerWeb (and, with
@@ -373,7 +374,7 @@ func (h *CustomerHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isInertia(r) {
-		seeOther(w, r, h.routePrefix()+"/tickets/"+url.PathEscape(t.Reference))
+		seeOther(w, r, h.routePrefix(r)+"/tickets/"+url.PathEscape(t.Reference))
 		return
 	}
 	t.PopulateComputed(nil)
@@ -400,15 +401,15 @@ func (h *CustomerHandler) ownTicket(w http.ResponseWriter, r *http.Request) (*mo
 	return t, true
 }
 
-func (h *CustomerHandler) showURL(t *models.Ticket) string {
-	return h.routePrefix() + "/tickets/" + url.PathEscape(t.Reference)
+func (h *CustomerHandler) showURL(r *http.Request, t *models.Ticket) string {
+	return h.routePrefix(r) + "/tickets/" + url.PathEscape(t.Reference)
 }
 
 // done ends a successful write: back to the page for a page visit, JSON
 // otherwise.
 func (h *CustomerHandler) done(w http.ResponseWriter, r *http.Request, t *models.Ticket, code int, body any) {
 	if isInertia(r) {
-		backTo(w, r, h.showURL(t))
+		backTo(w, r, h.showURL(r, t))
 		return
 	}
 	writeJSON(w, code, body)

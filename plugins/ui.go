@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/renderer"
 )
 
@@ -29,7 +30,7 @@ func (h *Host) UIExtensions(r *http.Request) map[string]any {
 	menuItems := []map[string]any{}
 	pageComponents := map[string][]map[string]any{}
 	dashboardWidgets := []map[string]any{}
-	adminBase := h.admin()
+	adminBase := mountpath.Base(r.Context()) + h.admin()
 	for _, e := range active {
 		for _, p := range e.manifest.Pages {
 			route := pageRoute(p)

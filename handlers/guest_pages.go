@@ -30,12 +30,12 @@ type GuestPages struct {
 	Pages   PageSupport
 }
 
-func (h *GuestPages) presenter() *uiPresenter {
-	return newUIPresenter(h.Store, h.Pages.Users, h.Pages.RoutePrefix)
+func (h *GuestPages) presenter(r *http.Request) *uiPresenter {
+	return newUIPresenter(r, h.Store, h.Pages.Users, h.Pages.RoutePrefix)
 }
 
-func (h *GuestPages) showURL(token string) string {
-	return h.Pages.path("/guest/" + url.PathEscape(token))
+func (h *GuestPages) showURL(r *http.Request, token string) string {
+	return h.Pages.path(r, "/guest/"+url.PathEscape(token))
 }
 
 func (h *GuestPages) renderCreate(w http.ResponseWriter, r *http.Request, errs map[string]string) {
@@ -43,8 +43,8 @@ func (h *GuestPages) renderCreate(w http.ResponseWriter, r *http.Request, errs m
 	h.Pages.render(w, r, "Escalated/Guest/Create", map[string]any{
 		"departments":      uiDepartments(r.Context(), h.Store),
 		"priorities":       uiPriorities(),
-		"verification_url": h.Pages.path("/api/guest/verification"),
-		"lookup_url":       h.Pages.path("/api/guest/lookup"),
+		"verification_url": h.Pages.path(r, "/api/guest/verification"),
+		"lookup_url":       h.Pages.path(r, "/api/guest/lookup"),
 	}, errs)
 }
 
@@ -142,10 +142,10 @@ func (h *GuestPages) Submit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isInertia(r) {
-		seeOther(w, r, h.showURL(token))
+		seeOther(w, r, h.showURL(r, token))
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"guest_access_token": token, "url": h.showURL(token)})
+	writeJSON(w, http.StatusCreated, map[string]any{"guest_access_token": token, "url": h.showURL(r, token)})
 }
 
 // open loads the ticket a guest grant (or, while accepted, a legacy token)
@@ -171,7 +171,7 @@ func (h *GuestPages) open(w http.ResponseWriter, r *http.Request) (*models.Ticke
 }
 
 func (h *GuestPages) renderShow(w http.ResponseWriter, r *http.Request, t *models.Ticket, token string, errs map[string]string) {
-	payload := webTicketPayload(r, h.Store, h.presenter(), uiQueries{DB: h.DB, Prefix: h.Prefix}, t, false)
+	payload := webTicketPayload(r, h.Store, h.presenter(r), uiQueries{DB: h.DB, Prefix: h.Prefix}, t, false)
 	delete(payload, "id")
 	payload["guest_access_expires_at"] = h.grantExpiry(r, t.ID)
 	h.Pages.render(w, r, "Escalated/Guest/Show", map[string]any{"ticket": payload, "token": token}, errs)
@@ -238,7 +238,7 @@ func (h *GuestPages) Reply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isInertia(r) {
-		backTo(w, r, h.showURL(token))
+		backTo(w, r, h.showURL(r, token))
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"message": "Reply sent."})
@@ -274,7 +274,7 @@ func (h *GuestPages) Rate(w http.ResponseWriter, r *http.Request) {
 	switch code {
 	case http.StatusCreated:
 		if isInertia(r) {
-			backTo(w, r, h.showURL(token))
+			backTo(w, r, h.showURL(r, token))
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
