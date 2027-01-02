@@ -178,7 +178,7 @@ func (g *TwoFactorGate) passName(r *http.Request) (name, path string) {
 	if base == "" || g.CookiePath != "" {
 		return passCookie, g.cookiePath("")
 	}
-	sum := sha256.Sum256([]byte(base))
+	sum := sha256.Sum256([]byte(base + g.Prefix))
 	return passCookie + "_" + hex.EncodeToString(sum[:8]), "/"
 }
 

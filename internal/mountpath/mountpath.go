@@ -210,7 +210,8 @@ func Address(r *http.Request) string {
 	if in := from(r.Context()); in != nil {
 		return in.Address
 	}
-	return removed(r) + r.URL.EscapedPath()
+	// http.StripPrefix with a slash at the end leaves a path without one in front.
+	return removed(r) + "/" + strings.TrimPrefix(r.URL.EscapedPath(), "/")
 }
 
 // RequestURI is Address with the query.
