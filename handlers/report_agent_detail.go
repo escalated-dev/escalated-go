@@ -23,7 +23,7 @@ import (
 // The props are the ones the page declares. escalated-laravel's controller
 // passes agent_id, metrics and percentiles, which the page does not read.
 func (h *ReportHandler) AgentDetailPage(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimSpace(r.PathValue("id"))
+	id := strings.TrimSpace(pathParam(r, "id"))
 	if id == "" {
 		http.NotFound(w, r)
 		return

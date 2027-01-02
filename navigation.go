@@ -111,7 +111,8 @@ func (e *Escalated) AdminNavigation(r *http.Request) []NavigationItem {
 		return items
 	}
 
-	path, base := requestPath(r), mountpath.Base(r.Context())
+	base := mountpath.Base(r.Context())
+	path := base + requestPath(r)
 	have, gated := e.permissionsFor(r)
 	routes := e.RouteList()
 	standalone := e.standaloneAdmin()
@@ -149,18 +150,22 @@ func (e *Escalated) AdminNavigation(r *http.Request) []NavigationItem {
 				continue
 			}
 		}
+		// An address of the host's own (Config.RouteOverrides) does not move.
+		if e.mountedURI(strings.TrimLeft(url, "/")) {
+			url = base + url
+		}
 		items = append(items, NavigationItem{
 			Key:      item.key,
 			Label:    item.label,
 			Route:    route,
-			URL:      base + url,
+			URL:      url,
 			Icon:     item.key,
 			Position: item.position,
 			Active:   activePath(path, url),
 			Children: []NavigationChild{},
 		})
 	}
-	items = append(items, e.pluginNavigation(r, base+path)...)
+	items = append(items, e.pluginNavigation(r, path)...)
 	sort.SliceStable(items, func(i, j int) bool { return items[i].Position < items[j].Position })
 	return items
 }

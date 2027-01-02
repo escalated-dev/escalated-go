@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/escalated-dev/escalated-go/internal/mountpath"
 	"github.com/escalated-dev/escalated-go/internal/sqldialect"
 	"github.com/escalated-dev/escalated-go/middleware"
 	"github.com/escalated-dev/escalated-go/models"
@@ -540,10 +541,11 @@ func widgetDepartmentValid(r *http.Request, s store.Store, id *int64) bool {
 
 // pathParam reads a path value from a stdlib pattern or a chi route.
 func pathParam(r *http.Request, name string) string {
-	if v := r.PathValue(name); v != "" {
-		return v
+	v := r.PathValue(name)
+	if v == "" {
+		v = chi.URLParam(r, name)
 	}
-	return chi.URLParam(r, name)
+	return mountpath.Param(r, v)
 }
 
 // escapeLike escapes LIKE wildcards in user input, with '!' as the escape
