@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.22] - 2027-01-01
+
 ### Security
 
 - Two-factor, roles & permissions, API tokens, the MCP endpoint and the embedded admin go by the route the router matched, on chi and on the standard router. They now also cover installs mounted inside a chi sub-router, or behind a chi middleware that tidies the address (`CleanPath`, `StripSlashes`, `URLFormat`). If you mount Escalated that way and use two-factor or roles & permissions, update: staff who have not passed the challenge, or lack a permission, are now refused. `AccessMiddleware`, used outside the routers, finds the route prefix below a path of the host's too, and sends staff to the challenge there.
