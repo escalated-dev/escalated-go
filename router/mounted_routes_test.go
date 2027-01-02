@@ -400,6 +400,7 @@ func TestExtensionAndMCPAddressesFollowTheMount(t *testing.T) {
 // A user's id is the same however it is written in the address, and wherever
 // the admin is.
 func TestUserIDsInTheAddressAreDecodedHoweverMounted(t *testing.T) {
+	t.Setenv("ESCALATED_USER_KEY_TYPE", "string")
 	for _, m := range subPathMounts() {
 		for _, embed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, embedded %v", m.name, embed), func(t *testing.T) {
